@@ -1,0 +1,198 @@
+# Architecture Decision Records
+
+Each record states the context, the alternatives considered, the decision, why, its trade-offs and the evidence behind it. **Evidence** says plainly whether something was measured or is still an assumption. A decision that changes later gets a new record that supersedes the old one; old records are kept.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [001](#adr-001-single-tool-calling-agent-with-a-deterministic-stage-machine) | Single tool-calling agent with a deterministic stage machine | Accepted |
+| [002](#adr-002-pipecat-for-voice-framework-free-agent-core-no-langgraph) | Pipecat for voice; framework-free agent core; no LangGraph | Accepted |
+| [003](#adr-003-sarvam-for-speech-and-the-first-llm-candidate) | Sarvam for speech and the first LLM candidate | Accepted, pending Phase 0 evidence |
+| [004](#adr-004-postgres-as-the-source-of-truth) | Postgres (in Docker) as the source of truth | Accepted |
+| [005](#adr-005-precomputed-call-briefs-with-live-validation) | Precomputed call briefs with live validation | Accepted |
+| [006](#adr-006-order-confirmation-judged-on-the-retailers-own-words) | Order confirmation judged on the retailer's own words | Accepted |
+| [007](#adr-007-session-level-language-policy-hindi-english-telugu) | Session-level language policy; Hindi, English, Telugu | Accepted |
+| [008](#adr-008-fixed-reference-date-2026-11-20) | Fixed reference date 2026-11-20 | Accepted |
+| [009](#adr-009-unverified-dnc-requests-suppress-the-contact-pending-review) | Unverified DNC requests suppress the contact pending review | Accepted |
+| [010](#adr-010-oms-submission-through-an-outbox-with-idempotent-retries) | OMS submission through an outbox with idempotent retries | Accepted |
+| [011](#adr-011-session-concurrency-control) | Session concurrency control | Accepted |
+| [012](#adr-012-latency-measured-as-meaningful-response-separately-from-filler) | Latency measured as meaningful response, separately from filler | Accepted |
+| [013](#adr-013-rule-based-explainable-recommendations) | Rule-based, explainable recommendations | Accepted |
+
+---
+
+## ADR-001: Single tool-calling agent with a deterministic stage machine
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** The agent must hold a natural conversation but must never take an order that breaks business rules. The challenge scores conversation quality (20%) and working functionality (25%). The 19 scenarios mostly test what the agent must *not* do.
+- **Alternatives:**
+  - Multi-agent (router plus specialist agents).
+  - A scripted IVR-style flow.
+  - A LangGraph graph owning the flow.
+  - A single agent with every tool available all the time.
+- **Decision:** One LLM agent per call that calls tools, inside a small Python stage machine (VERIFY → ORDER ⇄ CONFIRM → CLOSE). Each stage sets the prompt and the tools allowed. Business rules are enforced in tool code and the database, never by the prompt alone.
+- **Rationale:**
+  - A multi-agent setup adds latency and hand-off failures with no benefit for one short call.
+  - A script can't handle natural speech.
+  - Stages close two real holes: purchase history leaking to the wrong person (CS15), and the model confirming orders the retailer never agreed to.
+- **Trade-offs:** The stage machine is code we own and must test. The agent can't jump stages freely; for example, it can't confirm an order without first going through the read-back.
+- **Evidence:** Design reasoning only. Tool-selection accuracy with the staged tool set is measured in Phase 0 (`check_llm_tools.py`).
+
+## ADR-002: Pipecat for voice; framework-free agent core; no LangGraph
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** The voice loop needs streaming speech-to-text and text-to-speech, voice activity detection, turn-taking, barge-in, and tool calls inside the loop. We also need text-mode testing of the same logic.
+- **Alternatives:**
+  - LangGraph for orchestration, bridged into Pipecat.
+  - Pipecat Flows for the stages.
+  - Writing the voice loop ourselves.
+  - LiveKit Agents.
+- **Decision:** Pipecat runs the voice pipeline and executes tools through its built-in function calling. The agent core (stages, tools, prompts, read-back, confirmation, language policy) has no Pipecat imports. A thin bridge connects them.
+- **Rationale:**
+  - Pipecat and LangGraph would both want to own the turn loop. Bridging them means a custom processor on the latency-critical path and token buffering into text-to-speech, and nobody publishes latency figures for that combination.
+  - A framework-free core lets the text runner, the scenario simulator and the voice bridge share one implementation.
+  - Pipecat ships Sarvam services and India telephony serializers (Exotel, Plivo).
+- **Trade-offs:** The text runner and Pipecat call the LLM through different code paths. Mitigation: a parity check in Phase 6. Pipecat Flows would provide stages for free, but it would tie the core to Pipecat.
+- **Evidence:** Verified from installed pipecat-ai 1.18.0 source:
+  - `SarvamLLMService`, `SarvamSTTService`, `SarvamTTSService` exist.
+  - `register_function`, `run_in_parallel`, `TTSSpeakFrame` and `LLMContext.set_tools` exist.
+  - Pipecat's own Sarvam function-calling example for v1.18.0 runs.
+
+  Latency and stability of the bridge are not yet measured (Phase 0 voice bot).
+
+## ADR-003: Sarvam for speech and the first LLM candidate
+
+- **Status:** Accepted, pending Phase 0 evidence
+- **Context:** The user already has Sarvam credits. The dataset covers 10 Indian languages, and Hinglish code-mixing is common.
+- **Alternatives:** Other speech vendors (Deepgram, Google, ElevenLabs), and other LLM providers.
+- **Decision:**
+  - Speech-to-text: Saaras v4.
+  - Text-to-speech: Bulbul v3 or v4 Flash, chosen per language in Phase 0.
+  - LLM: `sarvam-105b-conversations` first. One fallback provider sits behind the same adapter, but only if Sarvam fails the Phase 0 bar. A new paid provider needs the user's approval.
+- **Rationale:**
+  - Saaras v4 covers all 10 dataset languages and has a code-mix mode.
+  - Bulbul v3 covers 9 of them; it has no Assamese.
+  - The credits already exist.
+- **Trade-offs:**
+  - No Assamese text-to-speech, so 5 Guwahati retailers are routed to humans.
+  - Depending on one vendor for speech.
+  - Sarvam LLM tool-calling reliability is unproven.
+- **Evidence:**
+  - Documented: language coverage, from Sarvam docs and installed SDK source.
+  - Verified in source: `SarvamLLMService` supports `sarvam-105b`, `sarvam-105b-conversations` (/v1 API) and some hosted third-party models.
+  - Pipecat's source comments say `sarvam-105b` with reasoning turned off skips some Hindi/Hinglish tool calls. That is unverified by us.
+  - Not yet measured: accuracy and latency.
+
+## ADR-004: Postgres as the source of truth
+
+- **Status:** Accepted, 2026-12-08 (Docker chosen by the user)
+- **Context:** Orders, inventory decrements, cases and callbacks need transactional integrity and concurrency control.
+- **Alternatives:** SQLite; keeping state in memory or in the LLM's conversation history.
+- **Decision:** Postgres in Docker, accessed through SQLAlchemy 2.0. The LLM's conversation history is never treated as order state.
+- **Rationale:** Row locks (`SELECT … FOR UPDATE`, `SKIP LOCKED`) for stock and the outbox; real concurrency tests; matches production.
+- **Trade-offs:** Needs Docker, which is not installed yet. Heavier than SQLite.
+- **Evidence:** Design reasoning.
+
+## ADR-005: Precomputed call briefs with live validation
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** Each lookup tool call during a call adds an LLM round trip (roughly 0.5–1 s, assumed). Personalisation needs purchase history and stock.
+- **Alternatives:** Lookup tools called during the call (`get_purchase_history`, `get_recommendations`, …).
+- **Decision:** Build a call brief per retailer before the call and inject it at the ORDER stage. Stock and price are re-read from the database on every cart write, at read-back and at commit.
+- **Rationale:** Fewer tool calls means lower latency and better tool choice. Briefs can be reviewed before calls. Live checks keep the brief from going stale.
+- **Trade-offs:** A brief can be stale; it is used only as a hint.
+- **Evidence:** The round-trip cost is an assumption until Phase 0 measures LLM latency with and without tools.
+
+## ADR-006: Order confirmation judged on the retailer's own words
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** An order created without real consent is the costliest failure. LLMs can treat an ambiguous reply ("haan, lekin…") as a yes.
+- **Alternatives:**
+  - Trusting the LLM's `confirm_order` call.
+  - An LLM-supplied `confirmed=true` flag.
+  - A keyword list alone.
+- **Decision:** `confirm_order` commits only when all of these hold:
+  - The deterministic read-back of the current cart version finished playing without interruption.
+  - The retailer has spoken since.
+  - Three independent checks of the system transcript agree: affirmative words with no negation or change markers; a narrow, tool-less classifier that sees only the read-back and the reply; and content consistency (no different quantity or product).
+
+  Suspicious quantities are reconfirmed the same way (plan §7b).
+- **Rationale:** No single signal is reliable; requiring agreement makes a false "yes" unlikely. The read-back is built by code, so what the retailer hears is exactly what gets committed.
+- **Trade-offs:** Sometimes an extra "yes or no?" question. One more LLM call at confirmation.
+- **Evidence:** Design reasoning. Phase 4 tests cover it. Phase 0 checks only that read-back completion can be detected in Pipecat.
+
+## ADR-007: Session-level language policy; Hindi, English, Telugu
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** Retailers code-mix. Switching text-to-speech language after every utterance would flip voices on a single English word.
+- **Alternatives:** Switching on every detected change; a fixed language for the whole call.
+- **Decision:**
+  - The session language starts as the retailer's preferred language.
+  - It changes on an explicit request (`set_language`), or after 2 consecutive retailer turns in another enabled language.
+  - Hinglish in a Hindi session is not a switch.
+  - Demo languages are Hindi, English and Telugu.
+- **Rationale:** Stable voice; handles the Hindi→English surprise scenario.
+- **Trade-offs:** One agent reply may come in the old language before a switch.
+- **Evidence:** Not yet verified: whether Saaras streaming reports a language per utterance. Phase 0 checks this.
+
+## ADR-008: Fixed reference date 2026-11-20
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** In every purchase-history row, order date plus days since last order equals 2026-11-20, and the inventory snapshot carries the same date.
+- **Decision:** `AS_OF_DATE = 2026-11-20` in config. The real clock is never used for business logic.
+- **Evidence:** Measured: all 1,000 rows agree.
+
+## ADR-009: Unverified DNC requests suppress the contact pending review
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** A person who hasn't been verified as the retailer may ask not to be called (wrong number, or an employee).
+- **Alternatives:** Ignore the request; set the retailer's DNC flag immediately.
+- **Decision:** Store a `contact_suppressions` row with status `pending_review` and an unverified case. The scheduler makes no automated calls to that contact until a human confirms the DNC or releases the contact.
+- **Rationale:** Respects the request without letting an unverified person change the retailer's record.
+- **Trade-offs:** A genuine retailer could go uncalled until the review happens.
+
+## ADR-010: OMS submission through an outbox with idempotent retries
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** The distributor's order system can be down. A confirmed order must never be lost or duplicated.
+- **Alternatives:** Submitting synchronously during the call; fire-and-forget.
+- **Decision:**
+  - The order row doubles as an outbox, written with `oms_status = PENDING` in the commit transaction.
+  - A retry worker picks pending orders with `FOR UPDATE SKIP LOCKED`, sends an `Idempotency-Key`, and backs off (30 s → 2 h, 6 attempts).
+  - A 4xx response, or exhausted retries, marks the order FAILED and opens a case for a human.
+- **Rationale:** The standard transactional-outbox pattern. Keeps network calls out of the live conversation.
+- **Trade-offs:** The order is accepted before the OMS acknowledges it, so the agent promises "taken and sent", never delivery.
+
+## ADR-011: Session concurrency control
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** Barge-in transcripts, tool calls and possible duplicate connections can write to the same session at the same time.
+- **Decision:**
+  - A per-session `asyncio.Lock` around every write.
+  - Tool calls run one at a time (Pipecat `run_in_parallel=False`).
+  - Optimistic `state_version` on `call_sessions`.
+  - One voice connection per session.
+- **Rationale:** Cheap, and covers both in-process and cross-process races.
+- **Evidence:** `run_in_parallel` verified in pipecat 1.18.0 `LLMService.__init__`.
+
+## ADR-012: Latency measured as meaningful response, separately from filler
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** Pipecat's built-in `UserBotLatencyObserver` measures until `BotStartedSpeakingFrame`, so a filler phrase ("ek second") would hide a slow answer.
+- **Decision:** A custom observer measures from the end of the retailer's speech to:
+  - the first audio of real content (acceptance thresholds apply here);
+  - filler audio, separately;
+  - each component: speech-to-text, turn decision, LLM, tool, text-to-speech.
+
+  Fillers are tagged with `TTSSpeakFrame(text_type="filler")`.
+- **Evidence:** Verified in source: the observer's stop frame, and that `text_type` and `context_id` flow onto TTS text frames. The measurements themselves come in Phase 0.
+
+## ADR-013: Rule-based, explainable recommendations
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** 100 retailers, 20 SKUs, one summary row per retailer and SKU. The workbook's cross-sell and preferred-brand fields often contradict actual purchases.
+- **Alternatives:** Collaborative filtering or another ML recommender.
+- **Decision:** Days-of-cover rules with thresholds in config. Every suggestion carries a reason. Workbook flags are used only when they agree with history (plan §9).
+- **Rationale:** Too little data for ML. Rules can be explained to evaluators and retailers.
+- **Evidence:** Measured on the workbook:
+  - At `cover_ratio` 1.0, 508 of 1,000 rows are due (median 5 per retailer).
+  - All 13 retailers flagged for an "oats cross-sell" already buy oats.
