@@ -3,3 +3,6 @@
 __pycache__/
 *.pyc
 spikes/phase0/out/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
