@@ -1,0 +1,186 @@
+"""One call, turn by turn. Text mode, the scenario simulator and the voice bridge all use this.
+
+    conv = Conversation.start(factory, llm, judge, rules, retailer_id="R022")
+    conv.opening()                     # the AI-disclosure template
+    conv.handle("हाँ जी, बोलिए")         # -> what the agent says back
+
+Per retailer turn: record the turn and apply the language policy; then loop: call the
+LLM with a freshly built prompt and the stage's tools, run its tool calls one at a time,
+feed results back. A tool that speaks a template (read-back, goodbye) ends the loop
+without another LLM call, so the LLM can never rephrase it. State and events are saved
+at the end of every turn.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import threading
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy import insert, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from salesagent.agent import prompts, templates
+from salesagent.agent.confirmation import MeaningJudge
+from salesagent.agent.language import detect_text_language, next_language
+from salesagent.agent.llm import LLMClient
+from salesagent.agent.stages import allowed_tools
+from salesagent.agent.state import CallState, Turn
+from salesagent.agent.tools import ToolExecutor, openai_tools
+from salesagent.config import BusinessRules
+from salesagent.db import models as m
+from salesagent.domain import cart as carts
+from salesagent.domain import sessions
+from salesagent.domain.clock import IST, business_now
+from salesagent.domain.errors import DomainError
+from salesagent.languages import CODES
+from salesagent.recommend.brief import build_brief, store_brief
+
+
+@dataclass
+class Say:
+    text: str
+    source: str  # "llm" or "template"
+
+
+class Conversation:
+    MAX_STEPS = 6  # LLM rounds per retailer turn; a guard against tool-call loops
+
+    def __init__(self, *, factory: sessionmaker[Session], llm: LLMClient, judge: MeaningJudge, rules: BusinessRules,
+                 session_id: uuid.UUID, retailer_id: str, distributor_id: str, brief: dict, products: list[dict],
+                 state: CallState, mode: str, clock: Callable[[], dt.datetime]):
+        self.factory, self.llm, self.rules, self.clock = factory, llm, rules, clock
+        self.session_id, self.retailer_id, self.distributor_id = session_id, retailer_id, distributor_id
+        self.brief, self.products, self.state, self.mode = brief, products, state, mode
+        self.messages: list[dict] = []
+        self._events: list[dict] = []
+        self._seq = 0
+        self._version = 0
+        self._lock = threading.Lock()  # one turn at a time per call (§9a)
+        self.tools = ToolExecutor(factory=factory, rules=rules, state=state, session_id=session_id,
+                                  retailer_id=retailer_id, distributor_id=distributor_id, mode=mode, judge=judge,
+                                  clock=clock)
+
+    @classmethod
+    def start(cls, factory: sessionmaker[Session], llm: LLMClient, judge: MeaningJudge, rules: BusinessRules, *,
+              retailer_id: str, mode: str = "text", clock: Callable[[], dt.datetime] | None = None) -> Conversation:
+        clock = clock or (lambda: business_now(rules))
+        with factory.begin() as s:
+            brief = build_brief(s, retailer_id, rules)
+            if not brief["eligibility"]["callable"]:
+                raise DomainError("NOT_CALLABLE", f"{retailer_id} is not callable by the AI.",
+                                  reasons=brief["eligibility"]["reasons"])
+            call = sessions.start_session(s, retailer_id, mode=mode, language=brief["language"], now=clock())
+            call.brief_id = store_brief(s, brief).brief_id
+            distributor_id = s.get(m.Retailer, retailer_id).distributor_id
+            products = [{"sku_id": p.sku_id, "name": p.product_name, "pack": p.pack_size_label, "unit": p.selling_unit}
+                        for p in s.scalars(select(m.Product).order_by(m.Product.sku_id))]
+            session_id = call.session_id
+        state = CallState(language=brief["language"])
+        return cls(factory=factory, llm=llm, judge=judge, rules=rules, session_id=session_id, retailer_id=retailer_id,
+                   distributor_id=distributor_id, brief=brief, products=products, state=state, mode=mode, clock=clock)
+
+    # ------------------------------------------------------------------ turns
+
+    def opening(self) -> list[Say]:
+        text = templates.opening(self.state.language, self.brief["greeting_context"]["retailer_name"])
+        self.state.last_agent_text = text
+        self.messages.append({"role": "assistant", "content": text})
+        self._event("agent", {"text": text, "source": "template"})
+        self._save()
+        return [Say(text, "template")]
+
+    def handle(self, text: str, language: str | None = None) -> list[Say]:
+        """One retailer turn. `language` comes from speech-to-text in voice mode; in text mode
+        it is guessed from the script."""
+        with self._lock:
+            if self.state.stage == "ENDED":
+                return []
+            detected = language or detect_text_language(text)
+            self.state.user_turns.append(Turn(text=text, language=detected))
+            self._event("user", {"text": text, "language": detected})
+            self._apply_language_policy(text, detected)
+            self.messages.append({"role": "user", "content": text})
+            out = self._run_llm()
+            if out:  # what the retailer's next "yes" will refer to
+                self.state.last_agent_text = " ".join(say.text for say in out)
+            self._save()
+            return out
+
+    def _apply_language_policy(self, text: str, detected: str | None) -> None:
+        conv = self.rules.conversation
+        new, self.state.lang_streak = next_language(
+            self.state.language, self.state.lang_streak, detected, text,
+            enabled={CODES[n] for n in self.rules.calling.enabled_languages},
+            switch_turns=conv.language_switch_turns, min_words=conv.language_vote_min_words)
+        if new:
+            self._event("language", {"from": self.state.language, "to": new, "by": "policy"})
+            self.state.language = new
+
+    def _run_llm(self) -> list[Say]:
+        out: list[Say] = []
+        for _ in range(self.MAX_STEPS):
+            stage_before = self.state.stage
+            names = allowed_tools(self.state.stage)
+            resp = self.llm.complete([{"role": "system", "content": self._prompt()}] + self.messages,
+                                     tools=openai_tools(names) if names else None)
+            if resp.text:
+                out.append(Say(resp.text, "llm"))
+                self._event("agent", {"text": resp.text, "source": "llm"})
+            if not resp.tool_calls:
+                self.messages.append({"role": "assistant", "content": resp.text})
+                return out
+            self.messages.append({"role": "assistant", "content": resp.text or None, "tool_calls": [
+                {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
+                for c in resp.tool_calls]})
+            spoken = None
+            for call in resp.tool_calls:
+                if spoken is not None:  # a template was spoken: later calls in the same response are void
+                    result = {"ok": False, "error": "SKIPPED", "message": "Wait for the retailer's answer."}
+                else:
+                    result, effects = self.tools.run(call.name, call.args)
+                    spoken = effects.get("speak")
+                    if "language" in effects:
+                        self._event("language", {"to": effects["language"], "by": "request"})
+                self._event("tool", {"name": call.name, "args": call.args, "result": result})
+                self.messages.append({"role": "tool", "tool_call_id": call.id,
+                                      "content": json.dumps(result, ensure_ascii=False)})
+            if self.state.stage != stage_before:
+                self._event("stage", {"from": stage_before, "to": self.state.stage})
+            if spoken is not None:
+                out.append(Say(spoken, "template"))
+                self.messages.append({"role": "assistant", "content": spoken})
+                self._event("agent", {"text": spoken, "source": "template"})
+                return out
+            if self.state.stage == "ENDED":
+                return out
+        self._event("error", {"message": f"stopped after {self.MAX_STEPS} LLM rounds in one turn"})
+        return out
+
+    def _prompt(self) -> str:
+        quote = None
+        if self.state.cart.lines and self.state.stage in ("ORDER", "CONFIRM"):
+            with self.factory() as s:
+                quote = carts.quote(s, self.state.cart, self.distributor_id)
+        now = self.clock().astimezone(IST)
+        return prompts.system_prompt(self.state, brief=self.brief, products=self.products, quote=quote,
+                                     now_text=f"{now:%A %d %B %Y, %H:%M} IST")
+
+    # ------------------------------------------------------------------ persistence
+
+    def _event(self, kind: str, payload: dict) -> None:
+        self._seq += 1
+        self._events.append({"session_id": self.session_id, "seq": self._seq, "type": kind,
+                             "payload": json.loads(json.dumps(payload, default=str, ensure_ascii=False))})
+
+    def _save(self) -> None:
+        """Persist state (optimistic version check) and this turn's events in one transaction."""
+        with self.factory.begin() as s:
+            self._version = sessions.save_state(s, self.session_id, self.state.model_dump(mode="json"),
+                                                expected_version=self._version, stage=self.state.stage)
+            if self._events:
+                s.execute(insert(m.CallEvent), self._events)
+        self._events = []

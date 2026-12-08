@@ -1,0 +1,53 @@
+# Per-language voice templates and confirmation words (build-plan §7, §8; ADR-014).
+# Enabling a language for the AI = adding a block here and listing it in
+# business_rules.yaml calling.enabled_languages. Templates must be reviewed by a speaker.
+#
+# Placeholders: {shop} {lines} {total} {value} {product} {pack} {qty} {unit}
+
+hi-IN:
+  name: Hindi
+  script_note: "Write Hindi in Devanagari script. Keep brand names and pack sizes in English letters, for example: Parachute 500 ml के 15 पीस."
+  opening: "नमस्ते! मैं Marico डिस्ट्रीब्यूटर की तरफ़ से एक AI असिस्टेंट बोल रहा हूँ। क्या मेरी बात {shop} से हो रही है?"
+  readback: "तो आपका ऑर्डर है: {lines}। कुल ₹{total}। क्या मैं ये ऑर्डर प्लेस कर दूँ?"
+  readback_line: "{product} {pack}, {qty} {unit}"
+  closing_order: "धन्यवाद! आपका ₹{value} का ऑर्डर दर्ज हो गया है और डिस्ट्रीब्यूटर को भेज दिया जाएगा। आपका दिन शुभ हो!"
+  closing: "धन्यवाद, आपका दिन शुभ हो!"
+  filler: "बस एक सेकंड।"
+  units: {piece: पीस, 1-litre pack: पैक, 5-litre pack: पैक, sachet: सैशे}
+  # Confirmation words (§7). Wrongly blocking a "yes" costs one question; wrongly accepting
+  # one costs an order, so the negation list is deliberately broad.
+  affirm: [हाँ, हां, हा, हाँजी, जी हाँ, ठीक है, ठीक, कर दो, कर दीजिए, कर दीजिये, भेज दो, भेज दीजिए, कन्फर्म,
+           प्लेस, बिल्कुल, haan, han, haa, haanji, ji haan, theek hai, thik hai, kar do, kardo, bhej do, place,
+           confirm, ok, okay, done, "yes"]
+  negate: [नहीं, नही, मत, रुको, रुकिए, लेकिन, मगर, बदल, बदलो, कम, ज़्यादा, ज्यादा, कैंसल, एक मिनट, nahi, nahin,
+           mat, ruko, lekin, magar, badal, change, wait, but, cancel, kam, zyada, instead]
+
+en-IN:
+  name: English
+  script_note: "Write in simple Indian English."
+  opening: "Hello! This is an AI assistant calling for your Marico distributor. Am I speaking with {shop}?"
+  readback: "So your order is: {lines}. Total ₹{total}. Shall I place this order?"
+  readback_line: "{product} {pack}, {qty} {unit}"
+  closing_order: "Thank you! Your order of ₹{value} is recorded and will be sent to your distributor. Have a good day!"
+  closing: "Thank you, have a good day!"
+  filler: "One moment, please."
+  units: {piece: pieces, 1-litre pack: packs, 5-litre pack: packs, sachet: sachets}
+  affirm: ["yes", yeah, yep, confirm, confirmed, go ahead, place it, place, ok, okay, sure, done, correct, right,
+           fine]
+  negate: ["no", not, "don't", dont, wait, change, but, hold on, stop, cancel, instead, actually, less, more]
+
+te-IN:
+  name: Telugu
+  script_note: "Write Telugu in Telugu script. Keep brand names and pack sizes in English letters, for example: Parachute 500 ml 15 పీసులు."
+  opening: "నమస్తే! నేను Marico డిస్ట్రిబ్యూటర్ తరఫున AI అసిస్టెంట్‌ని. నేను {shop} వారితో మాట్లాడుతున్నానా?"
+  readback: "మీ ఆర్డర్: {lines}. మొత్తం ₹{total}. ఈ ఆర్డర్ ప్లేస్ చేయమంటారా?"
+  readback_line: "{product} {pack}, {qty} {unit}"
+  closing_order: "ధన్యవాదాలు! మీ ₹{value} ఆర్డర్ నమోదైంది, డిస్ట్రిబ్యూటర్‌కు పంపబడుతుంది. శుభదినం!"
+  closing: "ధన్యవాదాలు, శుభదినం!"
+  filler: "ఒక్క సెకను."
+  units: {piece: పీసులు, 1-litre pack: ప్యాక్‌లు, 5-litre pack: ప్యాక్‌లు, sachet: సాషేలు}
+  # "Play చేసేసేయండి" was Saaras' transcript of "place చేసేయండి" in Phase 0 (L5): the verb carries it.
+  affirm: [అవును, సరే, చేయండి, చేసేయండి, చేసేసేయండి, పెట్టండి, పెట్టేయండి, పెట్టేసేయ్, పెట్టేసేయండి, ఓకే,
+           కన్ఫర్మ్, ప్లేస్, avunu, sare, cheyandi, chesey, place, confirm, ok, okay, "yes"]
+  negate: [వద్దు, కాదు, ఆగండి, కానీ, మార్చండి, తగ్గించండి, పెంచండి, vaddu, kaadu, aagandi, kaani, maarchandi,
+           wait, change, but, cancel, "no"]

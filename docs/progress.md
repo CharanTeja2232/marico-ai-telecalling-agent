@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 3 complete. Phase 4, the agent core in text mode, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-4-agent-core-in-text-mode).
+**Phase 4 complete. Phase 5, the scenario simulation harness, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
 
 ## Done
 
@@ -128,13 +128,51 @@ Last updated: 2026-12-08
     - The others call the new `now=` signatures, so on the old code they error rather than fail. That is recorded here rather than claimed as proof.
   - **Suite: 119 passing.** Day plan unchanged: 38 AI calls, 59 for people, 3 skipped.
 
+- **Phase 4: agent core in text mode** (2026-12-08):
+  - `src/salesagent/agent/`, framework-free (no Pipecat imports):
+    - `stages.py`, `state.py` (saved to `call_sessions.state` every turn, optimistic version)
+    - `tools.py`: 10 tools over the domain services; one DB transaction per call; refusals as codes
+    - `prompts.py`: rebuilt every LLM call; VERIFY sees only the shop; the order note has server totals
+    - `templates.py` + `config/languages.yaml`: opening, read-back, closing, unit words, confirmation words for hi/en/te
+    - `confirmation.py`: words + content + a tool-less meaning classifier
+    - `numbers.py`: digits and number words, with ambiguous words like "दो" counted only before a unit
+    - `language.py`: session policy; short and brand-only turns don't vote
+    - `llm.py`: provider adapter with retry and backoff
+    - `conversation.py`: the turn loop, with events and state saved per turn
+    - `cli.py`: a terminal retailer, live or scripted
+  - **New safeguard (consent to each item):** a new line needs the retailer's own words. Added after a real-LLM run added Oats nobody asked for. Product spellings are in `config/product_aliases.yaml`.
+  - Fixed during the phase:
+    - unit spelling variants ("5 litre pack") were wrongly refused
+    - order validation now runs before reconfirmation, so the agent never asks "50, really?" and then says only 11 are in stock
+    - `end_call` records the outcome the domain recorded
+    - YAML `yes`/`no` were parsed as booleans, now quoted and checked
+  - **Acceptance:**
+    - Deterministic tests with a scripted fake LLM (all pass):
+      - stage gating
+      - no account data before identity
+      - a change after the read-back invalidates it
+      - confirm refused without a completed read-back, with a stale version, when it comes in the same LLM response as the read-back, or when any one check disagrees (including "हाँ लेकिन 20")
+      - an unusual quantity is accepted only after the retailer restates it
+      - no second order from a second confirm
+      - L1: re-read in CONFIRM, and no `ORDER_PLACED` without an order
+      - L4: brand-only turns don't switch language
+      - L5: "place करो" and "Play చేసేసేయండి" accepted
+      - L7: totals in the order note
+      - unverified DNC suppresses the contact
+      - wrong party ends with nothing disclosed
+      - events persisted
+    - Real Sarvam LLM: scripted calls placed correct orders, Hindi R022 ₹3,632 and English R023 ₹2,168 (with an explicit switch to English), twice each.
+    - L3 (one tool call per product) and L9 (case wording) are prompt rules; Phase 5 measures them.
+  - Known behaviour to measure in Phase 5: the agent sometimes re-suggests an item the retailer ignored, despite the prompt rule. The consent guard has not yet been triggered by the real model; it is proven by deterministic tests.
+  - **Suite: 181 passing**; lint clean.
+
 ## In progress
 
 - Nothing.
 
 ## Not started
 
-- Phase 4: agent core in text mode (stage machine, tools, prompts, templates, confirmation and reconfirmation checks, language policy, LLM adapter, text runner).
+- Phase 5: scenario simulation harness (LLM-played retailer for the 19 workbook and 6 surprise scenarios; DB assertions; hard-invariant checks; report in docs/eval/).
 
 ## Blockers
 
@@ -152,10 +190,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. Phase 4: the agent core in text mode. It wires the domain and recommend layers into the stage machine and tools. It carries the Phase 0 items:
-   - L1: re-read in CONFIRM
-   - L3: one item per `set_cart_item`
-   - L5: confirmation words
-   - L7: totals in the cart note
-   - L9: case wording
-   - the reconfirmation (§7b) and meaning-classifier (§7) checks
+1. Phase 5: the scenario harness, driving `Conversation` with an LLM-played retailer and checking outcomes in the database. Measure L3, L9 and repeated suggestions; cost per call. Consider Pipecat's `pipecat.evals` (Phase 0 V14) against a small custom harness.

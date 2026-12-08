@@ -78,6 +78,12 @@ def test_count_words_fit_any_pack():
     check_unit(product(unit="5-litre pack", name="Saffola Gold", pack="5 litre"), "पैक")
 
 
+@pytest.mark.parametrize("unit", ["5-litre pack", "5 litre pack", "5-Litre  Pack", "packs"])
+def test_unit_spelling_variants_are_the_same_unit(unit):
+    """The real LLM sent '5 litre pack' for the '5-litre pack' selling unit and was refused."""
+    check_unit(product(unit="5-litre pack", name="Saffola Gold", pack="5 litre"), unit)
+
+
 def test_measure_words_only_where_they_map_one_to_one():
     check_unit(product(unit="1-litre pack", name="Saffola Gold", pack="1 litre"), "litre")  # 10 L = 10 packs
     gold_5l = product(unit="5-litre pack", name="Saffola Gold", pack="5 litre")

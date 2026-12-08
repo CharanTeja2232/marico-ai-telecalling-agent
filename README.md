@@ -61,6 +61,20 @@ Run the tests. The database tests fail rather than skip if Postgres is not runni
 .venv/bin/python -m pytest
 ```
 
+## Talk to the agent (text mode)
+
+Play the retailer in the terminal. This uses the real Sarvam LLM and writes to the development database:
+
+```bash
+.venv/bin/python -m salesagent.agent.cli R022 -v
+```
+
+Replay a scripted call:
+
+```bash
+.venv/bin/python -m salesagent.agent.cli R022 --script scripts/calls/hi_order_r022.txt -v
+```
+
 ## Phase 0 spike
 
 Throwaway scripts that test the voice stack and models before the real build (details in [docs/spikes/phase0-report.md](docs/spikes/phase0-report.md)).

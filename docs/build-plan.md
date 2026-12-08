@@ -222,6 +222,8 @@ Notes:
 - The unit check also reads the retailer's own last turn from the system transcript, not just the `unit` argument. In Phase 0 the model sent `unit="piece"` for "2 बॉक्स" in 9 of 9 runs.
 - Count words (piece, bottle, packet, पीस, పీసులు…) are accepted for any pack, because "Saffola Gold के 10 पीस" means 10 packs. Measure words are accepted only where they map 1:1: litres for the 1-litre pack. "10 litre" of the 5-litre pack returns `UNIT_MISMATCH`, so the agent asks instead of dividing (Phase 2).
 - The spoken output passes through a filter that strips SKU codes before text-to-speech, as a second line of defence.
+- **Consent to each item (Phase 4).** A new line is accepted only if the retailer's own last turn names the product, is a yes to the agent's previous suggestion of it, or answers a pending reconfirmation about it. Otherwise `set_cart_item` returns `ITEM_NOT_REQUESTED`. Product spellings (Latin, Devanagari, Telugu) live in `config/product_aliases.yaml`. Cause: in a real-LLM run, "Parachute 500 ml के 2 पीस भी" after an Oats suggestion made the model add Oats too.
+- Unit strings are normalised before comparison ("5 litre pack" = "5-litre pack").
 - `NEEDS_RECONFIRM` fires when the quantity is above `reconfirm_multiplier × avg_monthly_qty`. This catches speech recognition errors such as "pandrah" (15) heard as "pachaas" (50). There is no LLM-supplied "reconfirmed" flag; §7b describes how the retailer's own words clear it.
 - Tool calls within one session run one at a time (§9a); parallel tool execution is turned off in the voice bridge.
 - The agent must not quote a price or stock figure unless it came from a tool result in the same turn. The simulator checks this.

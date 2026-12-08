@@ -135,7 +135,8 @@ Each record states the context, the alternatives considered, the decision, why, 
     - read-back completion can be detected from Pipecat frames;
     - reconfirmation clears only when the retailer restates the number;
     - confirmation commits only after the retailer's reply.
-  - The "meaning" classifier is not built yet (Phase 4).
+  - Phase 4 built all three checks (`agent/confirmation.py`; meaning = a tool-less, history-less LLM call). Deterministic tests show an order is refused when any one check disagrees, including "हाँ लेकिन 20 कर दो".
+  - Phase 4 extended the principle to *which items* are ordered. In a real-LLM run the model added an item the retailer never asked for ("Parachute 500 ml के 2 पीस भी" after an Oats suggestion → Parachute **and** Oats). `set_cart_item` now requires the retailer's own words to name the product, or to say yes to the agent's suggestion of it (`ITEM_NOT_REQUESTED`).
 
 ## ADR-007: Session-level language policy; Hindi, English, Telugu
 

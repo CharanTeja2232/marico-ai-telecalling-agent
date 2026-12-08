@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from salesagent.config import ROOT
 from salesagent.db import models as m
 from salesagent.domain.errors import DomainError
 
@@ -22,11 +25,30 @@ LITRE_WORDS = {"litre", "litres", "liter", "liters", "l", "ltr", "लीटर",
 MEASURE_ALLOWED = {"1-litre pack": LITRE_WORDS}
 
 
+def normalise_unit(unit: str) -> str:
+    """'5 litre pack', '5-Litre  Pack' and '5-litre pack' are the same unit (Phase 4 real-LLM run)."""
+    return re.sub(r"[-\s]+", " ", (unit or "").strip().lower())
+
+
 def accepted_units(selling_unit: str) -> set[str]:
-    return COUNT_WORDS | MEASURE_ALLOWED.get(selling_unit, set()) | {selling_unit}
+    words = COUNT_WORDS | MEASURE_ALLOWED.get(selling_unit, set()) | {selling_unit}
+    return {normalise_unit(w) for w in words}
 # Containers with no conversion factor in the data: always ask, never guess (CS07).
 NO_CONVERSION_UNITS = {"box", "boxes", "peti", "carton", "cartons", "case", "cases", "crate", "crates",
                        "डब्बा", "बॉक्स", "पेटी", "कार्टन", "బాక్స్", "పెట్టె"}
+
+
+@lru_cache
+def product_aliases() -> dict[str, list[str]]:
+    return yaml.safe_load((ROOT / "config" / "product_aliases.yaml").read_text())
+
+
+def mentions_product(text: str | None, product_name: str) -> bool:
+    """Does this text name the product (any spelling in config/product_aliases.yaml)?"""
+    if not text:
+        return False
+    lowered = text.lower()
+    return any(alias.lower() in lowered for alias in product_aliases().get(product_name, [product_name]))
 
 
 def get_product(s: Session, sku_id: str) -> m.Product:
@@ -48,7 +70,7 @@ def check_unit(product: m.Product, unit_said: str | None, retailer_words: str | 
     """Refuse units that need a conversion we don't have, judging both the LLM's `unit`
     argument and the retailer's own words (Phase 0: the model logged '2 boxes' as pieces 9/9)."""
     heard = no_conversion_unit_in(retailer_words)
-    unit = (unit_said or "").strip().lower()
+    unit = normalise_unit(unit_said)
     if heard or unit in NO_CONVERSION_UNITS:
         raise DomainError("UNIT_CONVERSION_UNKNOWN",
                           f"There is no conversion from '{heard or unit}' to {product.selling_unit}. "
