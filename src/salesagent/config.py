@@ -55,6 +55,8 @@ class CrossSellRules(BaseModel):
     max_per_call: int
     only_after_core_order: bool
     skip_when: list[str]
+    starter_qty: int
+    adjacency: dict[str, list[str]]  # category the retailer buys -> SKUs to offer, in order
 
 
 class UpsellRules(BaseModel):
@@ -78,6 +80,7 @@ class ConversationRules(BaseModel):
 class CallingRules(BaseModel):
     allowed_hours: tuple[dt.time, dt.time]
     max_attempts_per_day: int
+    enabled_languages: list[str]
 
 
 class OmsRules(BaseModel):

@@ -15,6 +15,12 @@ cross_sell:
   max_per_call: 1
   only_after_core_order: true
   skip_when: [busy, complaint_raised, order_declined]
+  starter_qty: 2                # first order of a product the retailer has never bought
+  adjacency:                    # used when the workbook flag disagrees with history (ADR-013)
+    Coconut oil: [P016, P013, P012]   # coconut-oil buyers: hair cream, then Livon serum
+    Edible oil: [P009, P019, P020]    # edible-oil buyers: oats, honey, peanut butter
+    Foods: [P019, P020, P011]
+    Personal care: [P016, P014]
 
 upsell:
   trade_up_min_monthly_qty: 10  # Parachute 200 ml -> 500 ml only above this monthly volume
@@ -33,6 +39,9 @@ conversation:
 calling:
   allowed_hours: ["09:00", "20:00"]
   max_attempts_per_day: 2
+  # Languages the AI calls in. Enabling one = adding its voice templates (opening, read-back,
+  # closing) and confirmation words, then listing it here. Others go to the human queue.
+  enabled_languages: [Hindi, English, Telugu]
 
 oms:
   retry_backoff_seconds: [30, 120, 600, 1800, 7200]

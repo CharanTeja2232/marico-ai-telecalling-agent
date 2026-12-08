@@ -127,7 +127,7 @@ Schema changes: `create_all` plus a reseed command until the schema settles. Add
 
 ## 4. Call brief
 
-Built before the call by `recommend/brief.py` and stored in `call_briefs`. Shape (values illustrative):
+Built before the call by `recommend/brief.py` and stored in `call_briefs`. Shape (as built in Phase 3, abridged real output for R022):
 
 ```json
 {
@@ -137,15 +137,27 @@ Built before the call by `recommend/brief.py` and stored in `call_briefs`. Shape
   "eligibility": {"callable": true, "reasons": []},
   "language": "hi-IN",
   "greeting_context": {"retailer_name": "National Stores", "city": "Lucknow"},
-  "due_items": [
-    {"sku_id": "P001", "last_qty": 12, "prev_qty": 10, "suggested_qty": 14,
-     "reason": "Last ordered 32 days ago; a typical order lasts about 27 days"}
+  "calling_window": ["12:00", "14:00"],
+  "pitch": [
+    {"sku_id": "P007", "name": "Saffola Gold", "pack": "5 litre", "last_qty": 4, "suggested_qty": 6,
+     "value_inr": "4920.00", "available_units": 15,
+     "reason": "Last ordered 31 days ago; that order lasts about 24 days"}
   ],
-  "unavailable_regulars": [{"sku_id": "P005", "alternatives": ["P004"]}],
-  "cross_sell": {"sku_id": "P009", "reason": "Buys Saffola Gold regularly, never bought Oats"},
-  "typical_order_value_inr": 5200
+  "also_due": [{"sku_id": "P008", "suggested_qty": 4, "reason": "..."}],
+  "unavailable_regulars": [{"sku_id": "P002", "due": true, "alternatives": [{"sku_id": "P001", "why": "same_product_other_pack"}]}],
+  "cross_sell": {"sku_id": "P019", "suggested_qty": 2, "source": "category_adjacency",
+                 "reason": "Buys edible oil regularly but has never bought Saffola Honey"},
+  "trade_up": null,
+  "typical_order_value_inr": "1219.00",
+  "pitched_value_inr": "8000.00",
+  "pitch_vs_typical": 6.6,
+  "priority_inr": "9920.00"
 }
 ```
+
+- `pitch` holds the top `max_items_pitched` due items by value. `also_due` holds the rest, for the agent to mention only if asked.
+- `eligibility.reasons` can be `DO_NOT_CALL`, `CONTACT_SUPPRESSED`, `NO_VOICE_AVAILABLE` (no TTS voice exists) or `LANGUAGE_NOT_ENABLED` (a voice exists but templates aren't written yet).
+- `pitch_vs_typical` flags when the pitch is far above the retailer's usual basket. In the synthetic data it often is: R022's pitch is 6.6× its stated typical order, although its last Saffola Gold order alone was ₹3,280. The agent should offer, not press.
 
 - Only `greeting_context` is visible before the retailer's identity is confirmed. Everything else is added to the prompt when the call moves to the Order stage.
 - Stock and price in the brief are hints for planning. Every cart write is validated against live data.
@@ -301,7 +313,9 @@ Rules (in `recommend/rules.py`, unit-tested):
 - A SKU is due when `days_since_last_order ≥ cover_ratio × days_of_cover`. At 1.0 this marks 508 of 1,000 rows, a median of 5 per retailer, so only the top `max_items_pitched` by value are raised proactively.
 - `suggested_qty = ceil(avg_monthly_qty × purchase_frequency_days ÷ 30)`, capped at `cap_multiplier × max(last_qty, prev_qty)` and at live stock. The suggestion is only an anchor; the retailer's stated quantity always wins.
 - Calling priority = sum over due SKUs of `suggested_qty × billing_price`. DNC retailers are skipped; calls are placed inside the preferred calling window.
-- Cross-sell: the workbook's `Cross_Sell_Opportunity` flag is used only when it agrees with purchase history. Otherwise a category map in config picks the candidate (coconut oil → hair cream / serum; edible oil → oats / honey / peanut butter). The SKU must be in stock and not already bought.
+- Cross-sell: the workbook's `Cross_Sell_Opportunity` flag is used only when it agrees with purchase history. Otherwise a category map in config (`cross_sell.adjacency`) picks the candidate, starting from the category the retailer spends most on (coconut oil → hair cream / serum; edible oil → oats / honey / peanut butter). The SKU must be in stock and of a product the retailer has never bought. It is offered at `cross_sell.starter_qty`.
+- Trade-up: a bigger pack of the same product, offered when the retailer buys at least `trade_up_min_monthly_qty` a month of the smaller one, the bigger pack is in stock, and they don't already buy it.
+- Languages: the AI calls only in `calling.enabled_languages` (Hindi, English, Telugu). Others go to the human queue until their templates exist.
 - Out of stock: offer the same product in another in-stock pack, else an in-stock Marico SKU in the same category.
 - Escalate when the retailer asks for a person, complains about a previous order, asks for a discount or credit, an item fails clarification `max_clarify_attempts` times, or the language is not enabled.
 

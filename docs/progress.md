@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 2 complete. Phase 3, recommendations, briefs and scheduler, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-3-recommendations-briefs-scheduler).
+**Phase 3 complete. Phase 4, the agent core in text mode, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-4-agent-core-in-text-mode).
 
 ## Done
 
@@ -90,13 +90,37 @@ Last updated: 2026-12-08
     - no limit on how far ahead a callback can be
     - `load_state` returns a shallow copy
 
+- **Phase 3: recommendations, briefs, scheduler** (2026-12-08):
+  - `recommend/rules.py`: pure functions:
+    - days of cover and the due rule, with a zero-average fallback to purchase frequency
+    - suggested quantity: covers until the next order; capped at 1.5× the biggest recent order; minus reported shelf stock; at least MOQ; at most live stock; "unavailable" when stock is below MOQ
+    - trade-up
+    - cross-sell: trusts the workbook flag only when history agrees, else uses category adjacency from config
+  - `recommend/brief.py`: per-retailer JSON brief (shape in build-plan §4) with a reason on every suggestion, stored in `call_briefs`. CLI: `python -m salesagent.recommend.brief R022` or `--all --store`.
+  - `recommend/scheduler.py`: day plan.
+    - Hard stops (DNC, suppression) are skipped.
+    - Languages without a voice, or not enabled, go to the human queue.
+    - AI callbacks keep their agreed time; human callbacks go to the human queue.
+    - Retailers with nothing due are skipped.
+    - The rest are ordered by window, then by value of due items.
+  - `languages.py` is shared by the scheduler and the quality report.
+  - Day plan for 2026-11-20: 38 AI calls (Hindi and Telugu: 4 / 15 / 8 / 11 across the four windows), 59 for people (54 language not enabled, 5 Assamese with no voice), 3 skipped (DNC).
+  - Finding: pitched baskets often far exceed the workbook's "typical order value" (R022: 6.6×). The brief reports `pitch_vs_typical`; the agent should offer, not press (build-plan §4).
+  - Tests: **111 passing**; lint clean. Every Phase 3 acceptance check has a test:
+    - thresholds and enabled languages come from config (proved by modifying the YAML)
+    - reasons on all suggestions; none above stock; at most 3 pitched
+    - golden R022 / R064 / R001 / Guwahati
+    - the four §9 edge cases
+    - 100 briefs stored
+  - Also tested: callbacks in the day plan, suppressed contacts skipped.
+
 ## In progress
 
 - Nothing.
 
 ## Not started
 
-- Phase 3: recommendations, call briefs, scheduler.
+- Phase 4: agent core in text mode (stage machine, tools, prompts, templates, confirmation and reconfirmation checks, language policy, LLM adapter, text runner).
 
 ## Blockers
 
@@ -114,4 +138,10 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. Phase 3: recommendation rules (including the edge cases in plan §9: zero averages, MOQ rounding, reported shelf stock), call briefs, and a scheduler with eligibility (DNC, suppression, calling window, language).
+1. Phase 4: the agent core in text mode. It wires the domain and recommend layers into the stage machine and tools. It carries the Phase 0 items:
+   - L1: re-read in CONFIRM
+   - L3: one item per `set_cart_item`
+   - L5: confirmation words
+   - L7: totals in the cart note
+   - L9: case wording
+   - the reconfirmation (§7b) and meaning-classifier (§7) checks

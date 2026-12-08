@@ -14,10 +14,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from salesagent.config import BusinessRules
-
-# Bulbul v3 text-to-speech languages (Phase 0 report §2 and ADR-003). Others cannot be answered in voice.
-TTS_LANGUAGES = {"Hindi", "English", "Bengali", "Tamil", "Telugu", "Kannada", "Malayalam", "Marathi",
-                 "Gujarati", "Punjabi", "Odia"}
+from salesagent.languages import TTS_LANGUAGES
 
 # Which SKUs make a workbook cross-sell flag "consistent" with purchase history.
 CROSS_SELL_SKUS = {

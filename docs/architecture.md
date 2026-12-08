@@ -8,6 +8,7 @@ How the system fits together and how a call flows through it. Schema, tool contr
   - the Phase 0 spike (`spikes/phase0/`)
   - Phase 1's Postgres schema, workbook ingestion and data-quality report (`src/salesagent/config.py`, `src/salesagent/db/`)
   - Phase 2's domain services (`src/salesagent/domain/`) and the mock OMS (`src/salesagent/api/oms_mock.py`)
+  - Phase 3's recommendation rules, call briefs and day scheduler (`src/salesagent/recommend/`)
 - **Designed, not built:** everything else below.
 
 ## 1. Components
