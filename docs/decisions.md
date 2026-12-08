@@ -149,7 +149,13 @@ Each record states the context, the alternatives considered, the decision, why, 
   - Demo languages are Hindi, English and Telugu.
 - **Rationale:** Stable voice; handles the Hindi→English surprise scenario.
 - **Trade-offs:** One agent reply may come in the old language before a switch.
-- **Evidence:** Not yet verified: whether Saaras streaming reports a language per utterance. Phase 0 checks this.
+- **Evidence:** Phase 0 ([report §4.1, §4.4](spikes/phase0-report.md)):
+  - On clean synthetic speech, Saaras detected the language correctly in 15 of 15 samples.
+  - On live speech, short utterances were misdetected and sometimes written in the wrong script: "5." → Gujarati, a one-word reply → Odia, "haan haan" → Malayalam text. The 2-turn policy also switched on brand-only turns ("Parachute.", "Set Wet hair gel 250 grams").
+  - The explicit `set_language` request worked in both calls.
+- **Refinement (accepted):**
+  - Utterances under 3 words, and brand- or number-only turns, don't count towards a switch.
+  - Phase 6 measures locking speech-to-text to the session language against auto-detect.
 
 ## ADR-008: Fixed reference date 2026-11-20
 

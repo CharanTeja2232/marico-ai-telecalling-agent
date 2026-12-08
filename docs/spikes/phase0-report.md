@@ -1,6 +1,6 @@
 # Phase 0 Report: Voice and Model Spike
 
-**Status: in progress. Automated checks and the pipeline smoke test are done; the live voice test and the pronunciation review remain.** Acceptance criteria are in [build-plan §11, Phase 0](../build-plan.md#phase-0-voice-and-model-spike-throwaway-code). This report records what has been verified, what has been measured, and what is still assumed.
+**Status: complete, 2026-12-08. Decision: GO (§5).** The formal WAV listening review was not done; the user judged live voice quality informally. Acceptance criteria are in [build-plan §11, Phase 0](../build-plan.md#phase-0-voice-and-model-spike-throwaway-code). This report records what has been verified, what has been measured, and what is still assumed.
 
 ## 1. Environment
 
@@ -41,8 +41,8 @@ These were read in the installed package and Pipecat's v1.18.0 Sarvam example. N
 | TTS samples (v3 vs v4 Flash; Devanagari vs romanised Hindi; numbers; Telugu) | `spikes/phase0/check_speech.py` part A | Done | §4.1 |
 | STT round trip: language per utterance, digits vs words | `spikes/phase0/check_speech.py` part B | Done | §4.1 |
 | Pipeline smoke test with typed input: stage swap, tools, read-back, confirmation, decline | `spikes/phase0/voice_bot.py` | Done | §4.3 |
-| Live voice: speech-to-text, barge-in, read-back interruption, language switch, latency split | `spikes/phase0/voice_bot.py` + `latency.py` | Needs the user speaking | Not done (script in §6) |
-| Pronunciation review | WAV files in `spikes/phase0/out/speech/` | Needs the user's ears | Not done |
+| Live voice: speech-to-text, barge-in, read-back interruption, language switch, latency split | `spikes/phase0/voice_bot.py` + `latency.py` | Done: 6 calls by the user | §4.4 |
+| Pronunciation review | WAV files in `spikes/phase0/out/speech/` | Informal only: user found live voice quality good | Side-by-side review not done |
 
 Spike implementation choices (minor, not ADR-level):
 
@@ -187,9 +187,92 @@ Not yet verified (needs the live voice test): speech-to-text on real speech, bra
 
 Style notes for Phase 4 prompts: the agent says "cart" to retailers, and phrases reconfirmation as "much more than your usual demand", which could sound judgemental.
 
-## 5. Go/no-go
+### 4.4 Live voice test (user in Chrome, 2026-12-08)
 
-Pending. The criteria are in build-plan Phase 0: at least 90% correct tool calls; meaningful-response p50 ≤ 1.5 s without a tool call and ≤ 2.5 s with one; a TTS model chosen per language; every assumption confirmed or replaced.
+Six calls as R022, in Hindi, English and Telugu, with 64 retailer turns, 34 of which got a bot reply. Logs: `out/session-20261208-195741` to `-202907`, and the matching `latency-*.jsonl` files. The user's verdict: "worked pretty well". The logs show the guards working, and also problems a listener would not notice.
+
+**Latency** (from the real end of speech; probe rows merged because of a double-count bug, see below):
+
+| Measure | n | p50 | p95 |
+|---|---|---|---|
+| **Meaningful response, no tool call** | 14 | **1.14 s** | 3.92 s |
+| **Meaningful response, with a tool call** | 20 | **1.19 s** | 3.91 s |
+| Turn decided (from end of speech) | 34 | 0.39 s | 3.20 s |
+| First LLM text (from end of speech) | 31 | 0.80 s | 3.39 s |
+| First LLM text → first audio | 31 | 0.36 s | 0.78 s |
+| LLM time to first byte (Pipecat metric) | 53 | 0.18 s | 0.44 s |
+| TTS time to first byte (Pipecat metric) | 36 | 0.32 s | 0.89 s |
+| Filler played | 1 of 34 replies | 1.25 s | — |
+
+The p95 tail has one cause. In 5 of 34 answered turns the turn decision took exactly 3.20 s. That is Pipecat's default stop strategy, Smart Turn v3, judging a short Hindi or Telugu reply ("नहीं।", "5 चाहिए।") as unfinished and falling back to its 3 s silence timeout (`STOP_SECS = 3` in `base_smart_turn.py`) plus VAD's 0.2 s. The LLM and TTS are not the bottleneck. **Phase 6 action:** lower Smart Turn's `stop_secs` to about 1.0–1.5 s, or use `SpeechTimeoutUserTurnStopStrategy` for Indic speech, then measure again.
+
+**Verified live:**
+
+- AI disclosure template.
+- Identity check before any account details.
+- Stock refusal.
+- Reconfirmation of an unusual quantity (`NEEDS_RECONFIRM` for 10 × P002, cleared by the retailer's next turn).
+- Verbatim read-back.
+- **Read-back interruption detected** (`readback interrupted`, v4), after which `confirm_order` was correctly refused with `READBACK_INCOMPLETE`.
+- Confirmation gate refusing unclear replies.
+- Explicit language switch to Telugu (2 calls) and a full Telugu conversation.
+- Barge-in.
+- Busy → callback → graceful end (2 calls).
+
+**Problems found** (none was caught by listening; all were found in the logs):
+
+| # | Severity | What happened | Fix (where) |
+|---|---|---|---|
+| L1 | **Critical** | After an interrupted read-back, the retailer said "ఇదే పెట్టేసేయ్" ("place this"). `confirm_order` was refused (correct). The agent then could not call `request_readback`, because the spike's CONFIRM stage does not allow it. It then called `end_call(ORDER_PLACED)` and the spike accepted it. **The retailer believed an order was placed; none was.** | (a) Allow `request_readback` in CONFIRM, so a fresh read-back can follow an interrupted one. (b) Implement the planned `OUTCOME_MISMATCH` check: `end_call(ORDER_PLACED)` is refused without a committed order. (Phase 4) |
+| L2 | **Critical** | The bot heard itself. Its own question "3 pack रख दूँ?" came back as a retailer transcript, and the agent added 3 × Peanut Butter. Speaker audio reached the microphone. | Use headphones for demos. Add an echo guard that drops a retailer transcript closely matching the bot's last utterance or arriving during bot speech. The read-back is the final safety net. (Phase 6) |
+| L3 | High | "200 ml 10, 500 ml 3", then "3 pieces" → the agent changed the **200 ml** line to 3 instead of adding 3 × 500 ml. | Prompt: one `set_cart_item` per item named; reconfirmation questions must name the product and quantity. The read-back catches the rest. (Phase 4) |
+| L4 | High | Short utterances were given the wrong language, and sometimes the wrong script: "5." → gu-IN, "हूँ" → or-IN, "haan haan" → Malayalam text "ആകും ആകും". The policy then switched languages because of brand-only turns ("Parachute.", "Set Wet hair gel 250 grams"). | Language votes ignore utterances under 3 words and brand/number-only turns. Test constraining speech-to-text to the session language (codemix still keeps English words) and switching it with the session. Extends ADR-007. (Phase 4/6) |
+| L5 | Medium | The confirmation check refused genuine yeses: "place करो", and "Play చేసేసేయండి" (speech-to-text's version of "place చేసేయండి"). Each cost an extra question. | Richer word lists plus the planned meaning classifier. This failure is in the safe direction. (Phase 4) |
+| L6 | Medium | On "busy", the agent invented a callback time (12:00 today) before asking, then created a second callback when the retailer said "tomorrow evening". | Ask for a time; one pending callback per session (update, not insert). (Phase 2/4) |
+| L7 | Medium | The retailer asked for the order total twice ("Could you tell me the total cost?", "पूरा bill बताओ"); there was no clean source for it. | Server-computed line values and total in the cart note (prices still never come from the LLM). (Phase 4) |
+| L8 | Unverified | Five one-word "Parachute." transcripts appeared in quiet moments. It could be echo, or keyterm biasing hallucinating a brand on noise. | Test with headphones and with keyterms off. (Phase 6) |
+| L9 | Low | "Parachute ఏం వద్దు" ("don't want Parachute") was logged as `market_insight`. | Prompt wording. (Phase 4) |
+| L10 | Tooling | The latency probe counted every turn and tool call twice, because Pipecat broadcasts `UserStoppedSpeakingFrame` and function-call frames both upstream and downstream. | Fixed: the probe now counts the downstream copy only. Results above come from merging the duplicate pairs (same turn-end timestamp). |
+
+## 5. Go/no-go: **GO** for Phase 1
+
+| Criterion (build plan Phase 0) | Result | Met? |
+|---|---|---|
+| ≥ 90% correct tool calls | 96.3% strict (model alone), 99.1% with server guards, on 36 cases × 3 | Yes |
+| Meaningful response p50 ≤ 1.5 s without a tool call | 1.14 s (n = 14) | Yes |
+| Meaningful response p50 ≤ 2.5 s with a tool call | 1.19 s (n = 20) | Yes |
+| TTS model chosen per language | Bulbul v3 for Hindi, English and Telugu (below) | Yes |
+| Every assumption confirmed or replaced | Table below | Yes, with three open items carried forward |
+
+**Stack carried forward:** Pipecat 1.18.0; Saaras v4 streaming (`SarvamSTTService`, codemix, brand keyterms, pending the L4/L8 tests); `sarvam-105b-conversations`; Bulbul v3 (WebSocket).
+
+Why Bulbul v3 and not v4 Flash:
+
+- v4 Flash was no faster through REST.
+- Its default voice speaks about 30% slower.
+- It has no Malayalam or Odia.
+- v3 streams first audio in 0.4–0.6 s live.
+
+The formal side-by-side listening review of the WAV samples was not done. The user's live impression of v3 was good.
+
+Assumption status:
+
+| Assumption | Status |
+|---|---|
+| V1–V14 API facts | All used successfully in the live pipeline |
+| Sarvam LLM tool calling is reliable enough | Confirmed (96.3% / 99.1%) |
+| Saaras reports a language per utterance | Confirmed, but unreliable on short utterances (L4). Policy changes needed |
+| Spoken numbers come back as digits | Confirmed in `transcribe` mode; `codemix` keeps English number words |
+| Read-back completion vs interruption can be detected | Both confirmed live |
+| Tool calls run one at a time | Confirmed (`run_in_parallel=False`) |
+| Each lookup tool call costs 0.5–1 s (ADR-005) | Replaced: an extra LLM pass costs about 0.13–0.3 s. Briefs are still right because each lookup also adds a turn of model reasoning and risk |
+| Latency is dominated by models | Replaced: the p95 is dominated by turn detection (3 s Smart Turn fallback) |
+
+**Carried into later phases:**
+
+- L1 and L3 to L7, L9: Phase 4.
+- L2, L4 and L8 tests, and the turn-stop tuning: Phase 6.
+- Sarvam rate limits and concurrency for this account need confirming with Sarvam before any scale claims.
 
 ## 6. Live test script
 

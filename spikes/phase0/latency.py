@@ -39,6 +39,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.metrics.metrics import TTFBMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
+from pipecat.processors.frame_processor import FrameDirection
 
 import common as c
 
@@ -62,6 +63,12 @@ class LatencyProbe(BaseObserver):
         if not data.first_push:
             return
         f, now = data.frame, time.time()
+        # Some frames are broadcast as two copies (upstream and downstream); count each event once.
+        # Phase 0 live test: without this, every turn was recorded twice and every tool call twice.
+        if data.direction != FrameDirection.DOWNSTREAM and isinstance(
+                f, (UserStoppedSpeakingFrame, FunctionCallInProgressFrame, FunctionCallResultFrame,
+                    BotStartedSpeakingFrame, VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame)):
+            return
 
         if isinstance(f, VADUserStoppedSpeakingFrame):
             self._last_vad_stop = (f.timestamp, f.stop_secs)

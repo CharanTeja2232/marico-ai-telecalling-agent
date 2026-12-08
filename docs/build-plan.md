@@ -165,7 +165,7 @@ PRECHECK ──not eligible (DNC, suppressed contact, outside window, language n
 | PRECHECK | No LLM. Code checks DNC, contact suppressions, calling window, enabled language | none | VERIFY or SKIPPED |
 | VERIFY | Retailer name, session language. The opening template with the AI disclosure has already been spoken by code | `confirm_identity` | ORDER on confirmed; CLOSE on wrong party, or unsure twice |
 | ORDER | Full brief, catalogue (SKU, pack, selling unit), current cart snapshot | `set_cart_item`, `check_item`, `request_readback` | CONFIRM when a read-back is produced |
-| CONFIRM | Cart and the read-back text | `confirm_order`, `set_cart_item`, `check_item` | CLOSE on commit; ORDER on any cart change or failed validation |
+| CONFIRM | Cart and the read-back text | `confirm_order`, `set_cart_item`, `check_item`, `request_readback` (re-read after an interruption; Phase 0 finding L1) | CLOSE on commit; ORDER on any cart change or failed validation |
 | CLOSE | Outcome so far | none | ENDED |
 
 Global tools, available in VERIFY, ORDER, CONFIRM and CLOSE: `schedule_callback`, `log_case`, `set_do_not_call`, `set_language`, `end_call`.
@@ -191,7 +191,7 @@ All arguments and results are Pydantic models. A result is either `{"ok": true, 
 | 1 | `confirm_identity` | VERIFY | `status`: confirmed / wrong_party / unsure | confirmed: loads brief, moves to ORDER. wrong_party: moves to CLOSE with outcome WRONG_PARTY, nothing disclosed | — |
 | 2 | `set_cart_item` | ORDER, CONFIRM | `sku_id`, `quantity` (int ≥ 0; 0 removes), `unit` (must equal the SKU's selling unit), `raw_phrase` (retailer's words) | Line (name, pack, quantity, unit, unit price, line value), `cart_version`, cart total, live `available_units`, warnings. In CONFIRM, moves back to ORDER | `UNKNOWN_SKU`, `UNIT_CONVERSION_UNKNOWN` (box, peti, carton, case), `INVALID_QUANTITY` + MOQ, `OUT_OF_STOCK` + alternatives, `EXCEEDS_STOCK` + available units, `NEEDS_RECONFIRM` + typical quantity (§7b) |
 | 3 | `check_item` | ORDER, CONFIRM | `sku_id`, `reported_shelf_stock` (optional int, units the retailer says are left) | Live: name, pack, selling unit, billing price, MRP, available units, stock status, in-stock alternatives, and the suggested quantity recomputed for the reported shelf stock (§9) | `UNKNOWN_SKU` |
-| 4 | `request_readback` | ORDER | none | Re-validates every line live, builds the read-back text for the current cart version, moves to CONFIRM. Returns `cart_version`, `readback_text` | `EMPTY_CART`, `LINE_ISSUES` + list of lines and problems |
+| 4 | `request_readback` | ORDER, CONFIRM | none | Re-validates every line live, builds the read-back text for the current cart version, moves to CONFIRM. Returns `cart_version`, `readback_text` | `EMPTY_CART`, `LINE_ISSUES` + list of lines and problems |
 | 5 | `confirm_order` | CONFIRM | `cart_version` | Commits in one transaction (section 7). Returns `order_id`, `order_value_inr`, items, status. Moves to CLOSE. Calling again with the same version returns the same order | `STALE_CART_VERSION`, `READBACK_INCOMPLETE`, `NO_EXPLICIT_YES`, `STOCK_CHANGED`, `PRICE_CHANGED` (the last two move back to ORDER) |
 | 6 | `schedule_callback` | global | `due_at` (ISO datetime, IST), `reason`, `assignee`: ai / human | `callback_id`. Agent then closes without pushing for an order | `INVALID_TIME` (past, or outside allowed calling hours) |
 | 7 | `log_case` | global | `type`: complaint / human_request / discount_request / market_insight / other, `summary`, `sku_ids` (optional) | `case_id`. complaint and human_request set `needs_human = true`; human_request also creates a human callback | — |
@@ -421,6 +421,13 @@ Acceptance:
   - confirm is blocked without a complete read-back, with a stale version, and whenever the words, meaning and content checks disagree (including a "haan" followed by a different quantity)
   - a suspicious quantity is added only after the retailer's own next turn restates it
   - repeating confirm returns the same order
+  - `end_call(ORDER_PLACED)` is refused without a committed order (Phase 0 L1)
+  - after an interrupted read-back, a fresh read-back is available in CONFIRM (L1)
+- Phase 0 carry-forward, checked by tests or simulation:
+  - one `set_cart_item` per item named in a multi-item turn (L3)
+  - confirmation word lists in Hindi and Telugu cover "place करो" / "place చేయండి" forms (L5)
+  - one pending callback per session, and the agent asks for a time rather than inventing one (L6)
+  - server-computed line values and total in the cart note (L7)
 - A manual CLI conversation with the real LLM places a correct order in Hindi and in English.
 - All events are saved to `call_events`.
 
@@ -452,6 +459,11 @@ Acceptance:
 - Parity: a subset of scenarios run through the Pipecat path in text mode reach the same outcomes as the text runner.
 - The 6 surprise scenarios pass a live human test against a checklist.
 - p50 and p95 latency recorded.
+- Phase 0 carry-forward:
+  - Turn-stop tuning (Smart Turn `stop_secs` about 1.0–1.5 s, or a speech-timeout strategy) brings meaningful-response p95 under 2.5 s. It was 3.9 s, caused by the 3 s Smart Turn fallback.
+  - Echo guard: a retailer transcript that matches the bot's last utterance is dropped (L2).
+  - Language votes ignore utterances under 3 words and brand/number-only turns. Measure a speech-to-text language locked to the session language against auto-detect (L4).
+  - Test whether the one-word "Parachute" transcripts come from echo or from keyterm biasing (L8).
 
 ### Phase 7: Operator dashboard
 
