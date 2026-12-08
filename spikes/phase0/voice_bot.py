@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 
 from loguru import logger
@@ -35,7 +36,6 @@ from pipecat.frames.frames import (
     Frame,
     FunctionCallResultProperties,
     InterruptionFrame,
-    LLMRunFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
     TTSStoppedFrame,
@@ -51,6 +51,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.processors.frameworks.rtvi.frames import RTVISendTextFrame
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.llm_service import FunctionCallParams
@@ -64,6 +65,7 @@ from pipecat.workers.runner import WorkerRunner
 import common as c
 from latency import LatencyProbe
 
+SKU_CODE = re.compile(r",?\s*\bP0\d\d\b,?")
 BRAND_KEYTERMS = ["Marico", "Parachute", "Saffola", "Saffola Gold", "Saffola Oats", "Livon", "Set Wet",
                   "Nihar", "Nihar Naturals"]
 # Tools that speak for themselves or are instant; no filler for these.
@@ -105,8 +107,10 @@ class TranscriptTap(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame):
-            lang = normalise_language(frame.language)
+        # Typed text from the client page arrives as RTVISendTextFrame; treat it as a retailer
+        # turn too, so confirmation and reconfirmation checks can be exercised without a mic.
+        if isinstance(frame, (TranscriptionFrame, RTVISendTextFrame)):
+            lang = normalise_language(getattr(frame, "language", None))
             async with self._lock:
                 switched = self._session.add_user_turn(frame.text, lang)
                 if switched:
@@ -168,6 +172,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     if c.TTS_MODEL == "bulbul:v3":
         tts_settings["voice"] = c.TTS_VOICE
     tts = SarvamTTSService(api_key=key, settings=SarvamTTSService.Settings(**tts_settings))
+
+    async def strip_sku_codes(text: str, text_type: str) -> str:
+        # The prompt forbids saying SKU codes, but the LLM check caught one anyway ("P002").
+        return SKU_CODE.sub("", text)
+
+    tts.add_text_transformer(strip_sku_codes)
     llm_settings = dict(model=c.LLM_MODEL)
     if os.getenv("SPIKE_LLM_REASONING"):
         llm_settings["reasoning_effort"] = os.getenv("SPIKE_LLM_REASONING")
@@ -196,13 +206,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         if effects.get("language_changed"):
             await params.llm.push_frame(TTSUpdateSettingsFrame(
                 delta=SarvamTTSService.Settings(language=Language(effects["language_changed"]))))
+        if effects.get("end_call"):
+            # Goodbye template, then end: EndWorkerFrame travels behind the audio, so it plays first.
+            await params.llm.push_frame(TTSSpeakFrame(effects["speak_verbatim"], text_type="closing"))
+            await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
+            await params.llm.push_frame(EndWorkerFrame(reason="end_call"))
+            return
         if "speak_verbatim" in effects:
             await params.llm.push_frame(TTSSpeakFrame(effects["speak_verbatim"], text_type="readback"))
             await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
-            return
-        if effects.get("end_call"):
-            await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
-            await params.llm.push_frame(EndWorkerFrame(reason="end_call"))
             return
         await params.result_callback(result)
 
@@ -217,7 +229,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 
         async def maybe_filler():
             await asyncio.sleep(c.FILLER_DELAY_MS / 1000)
-            # Only if nothing has been said or generated since the tool call began.
+            # Only if nothing has been said or generated since the tool call began, and never once
+            # the call is closing (a filler fired into a shutting-down pipeline in the smoke test).
+            if session.ended or session.stage == "CLOSE":
+                return
             if probe.last_llm_text_at < started and probe.last_audio_at < started:
                 await tts.queue_frame(TTSSpeakFrame(c.LANGUAGES[session.language]["filler"],
                                                     append_to_context=False, text_type="filler"))
@@ -247,8 +262,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info(f"Client connected; retailer {retailer.retailer_id}, language {session.language}")
-        context.add_message({"role": "developer", "content": "The call has connected. Greet the retailer now."})
-        await worker.queue_frames([LLMRunFrame()])
+        # Deterministic opening: the AI disclosure must never depend on the LLM.
+        opening = session.opening_line()
+        events({"type": "agent", "text": opening, "source": "template"})
+        await worker.queue_frames([TTSSpeakFrame(opening, text_type="opening")])
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):

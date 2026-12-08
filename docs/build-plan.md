@@ -17,7 +17,8 @@ Summary only; see ADR-001 to ADR-013 for the reasoning.
 - Language is a session-level setting. It changes only on an explicit request or sustained evidence, not after every utterance.
 - All business thresholds live in config, not code.
 - Reference date `AS_OF_DATE = 2026-11-20` (all "days since last order" values and the inventory snapshot are anchored there).
-- Sarvam: Saaras v4 for speech-to-text; Bulbul for text-to-speech (v3 or v4 Flash per language, chosen in Phase 0); `sarvam-105b-conversations` is the first LLM candidate, with one fallback provider behind the same adapter.
+- Sarvam: Saaras v4 for speech-to-text; Bulbul for text-to-speech (v3 or v4 Flash per language, chosen in Phase 0); `sarvam-105b-conversations` as the LLM, confirmed by Phase 0 measurements (ADR-003). The adapter stays provider-neutral.
+- The opening (with AI disclosure), read-back and closing are templates spoken by code, never LLM output (ADR-014).
 - Demo languages: Hindi, English, Telugu.
 - Postgres runs in Docker (Docker is not installed on the dev Mac yet; needed from Phase 1).
 
@@ -162,7 +163,7 @@ PRECHECK ──not eligible (DNC, suppressed contact, outside window, language n
 | Stage | What the agent sees | Stage tools (plus global tools) | Exits |
 |---|---|---|---|
 | PRECHECK | No LLM. Code checks DNC, contact suppressions, calling window, enabled language | none | VERIFY or SKIPPED |
-| VERIFY | AI disclosure line, retailer name, session language | `confirm_identity` | ORDER on confirmed; CLOSE on wrong party, or unsure twice |
+| VERIFY | Retailer name, session language. The opening template with the AI disclosure has already been spoken by code | `confirm_identity` | ORDER on confirmed; CLOSE on wrong party, or unsure twice |
 | ORDER | Full brief, catalogue (SKU, pack, selling unit), current cart snapshot | `set_cart_item`, `check_item`, `request_readback` | CONFIRM when a read-back is produced |
 | CONFIRM | Cart and the read-back text | `confirm_order`, `set_cart_item`, `check_item` | CLOSE on commit; ORDER on any cart change or failed validation |
 | CLOSE | Outcome so far | none | ENDED |
@@ -196,12 +197,14 @@ All arguments and results are Pydantic models. A result is either `{"ok": true, 
 | 7 | `log_case` | global | `type`: complaint / human_request / discount_request / market_insight / other, `summary`, `sku_ids` (optional) | `case_id`. complaint and human_request set `needs_human = true`; human_request also creates a human callback | — |
 | 8 | `set_do_not_call` | global | `reason` | Identity confirmed: sets the retailer's DNC flag with `dnc_source = call:<session>`. Not confirmed: contact suppression pending review, plus an unverified case (§5 rule 7). Moves to CLOSE | — |
 | 9 | `set_language` | global | `language_code` | Changes the session language (section 8) | `UNSUPPORTED_LANGUAGE` + enabled list |
-| 10 | `end_call` | global | `outcome`: ORDER_PLACED / DECLINED / CALLBACK_SCHEDULED / ESCALATED / WRONG_PARTY / DO_NOT_CALL / DROPPED | Moves to ENDED, triggers post-call summary and metrics | `OUTCOME_MISMATCH` |
+| 10 | `end_call` | global | `outcome`: ORDER_PLACED / DECLINED / CALLBACK_SCHEDULED / ESCALATED / WRONG_PARTY / DO_NOT_CALL / DROPPED | Speaks the closing template for the outcome, moves to ENDED, triggers post-call summary and metrics | `OUTCOME_MISMATCH` |
 
 Notes:
 
 - There are no tools for retailer profile, purchase history, recommendations or cart lookup. Those come from the brief and the injected cart snapshot.
 - Colloquial counts (darjan = 12, aadha darjan = 6) are listed in the prompt glossary; the LLM converts them and `raw_phrase` keeps the original words for audit. Box, peti, carton and case have no conversion in the data, so they are always rejected and the agent asks.
+- The unit check also reads the retailer's own last turn from the system transcript, not just the `unit` argument. In Phase 0 the model sent `unit="piece"` for "2 बॉक्स" in 9 of 9 runs.
+- The spoken output passes through a filter that strips SKU codes before text-to-speech, as a second line of defence.
 - `NEEDS_RECONFIRM` fires when the quantity is above `reconfirm_multiplier × avg_monthly_qty`. This catches speech recognition errors such as "pandrah" (15) heard as "pachaas" (50). There is no LLM-supplied "reconfirmed" flag; §7b describes how the retailer's own words clear it.
 - Tool calls within one session run one at a time (§9a); parallel tool execution is turned off in the voice bridge.
 - The agent must not quote a price or stock figure unless it came from a tool result in the same turn. The simulator checks this.

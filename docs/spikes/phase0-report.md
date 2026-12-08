@@ -1,6 +1,6 @@
 # Phase 0 Report: Voice and Model Spike
 
-**Status: in progress. No measurements yet.** Acceptance criteria are in [build-plan §11, Phase 0](../build-plan.md#phase-0-voice-and-model-spike-throwaway-code). This report records what has been verified, what has been measured, and what is still assumed.
+**Status: in progress. Automated checks and the pipeline smoke test are done; the live voice test and the pronunciation review remain.** Acceptance criteria are in [build-plan §11, Phase 0](../build-plan.md#phase-0-voice-and-model-spike-throwaway-code). This report records what has been verified, what has been measured, and what is still assumed.
 
 ## 1. Environment
 
@@ -37,10 +37,11 @@ These were read in the installed package and Pipecat's v1.18.0 Sarvam example. N
 
 | Check | Script | Status | Result |
 |---|---|---|---|
-| LLM tool choice: 36 utterances (Hindi, Hinglish, English, Telugu) × 3 runs | `spikes/phase0/check_llm_tools.py` | Written; cases and matchers validated offline | Not run: needs `SARVAM_API_KEY` |
-| TTS samples (v3 vs v4 Flash; Devanagari vs romanised Hindi; numbers; Telugu) | `spikes/phase0/check_speech.py` part A | Written | Not run |
-| STT round trip: language per utterance, digits vs words | `spikes/phase0/check_speech.py` part B | Written | Not run |
-| Live voice: barge-in, stage swap, verbatim read-back, read-back completion detection, language switch, latency split | `spikes/phase0/voice_bot.py` + `latency.py` | Written. Imports, tool schemas and the prompt/tool swap checked offline | Not run: needs the key and a live session (script in §6) |
+| LLM tool choice: 36 utterances (Hindi, Hinglish, English, Telugu) × 3 runs | `spikes/phase0/check_llm_tools.py` | Done (3 rounds) | §4.2: 96.3% strict, 99.1% with guards |
+| TTS samples (v3 vs v4 Flash; Devanagari vs romanised Hindi; numbers; Telugu) | `spikes/phase0/check_speech.py` part A | Done | §4.1 |
+| STT round trip: language per utterance, digits vs words | `spikes/phase0/check_speech.py` part B | Done | §4.1 |
+| Pipeline smoke test with typed input: stage swap, tools, read-back, confirmation, decline | `spikes/phase0/voice_bot.py` | Done | §4.3 |
+| Live voice: speech-to-text, barge-in, read-back interruption, language switch, latency split | `spikes/phase0/voice_bot.py` + `latency.py` | Needs the user speaking | Not done (script in §6) |
 | Pronunciation review | WAV files in `spikes/phase0/out/speech/` | Needs the user's ears | Not done |
 
 Spike implementation choices (minor, not ADR-level):
@@ -52,7 +53,139 @@ Spike implementation choices (minor, not ADR-level):
 
 ## 4. Measured results
 
-None yet.
+### 4.1 Speech check (`check_speech.py`, 2026-12-08)
+
+Raw data: `spikes/phase0/out/speech_results.json`; audio in `spikes/phase0/out/speech/` (git-ignored).
+
+**Text-to-speech via REST, whole utterance (not streaming).** "Synth" is the time until the complete audio came back. This is *not* time to first audio; streaming time-to-first-byte is measured in the live test.
+
+| Sample | v3 synth / audio length | v4 Flash synth / audio length |
+|---|---|---|
+| Read-back, Hindi (Devanagari + Latin brands) | 6.6 s / 9.4 s | 7.5 s / 12.7 s |
+| Read-back, Hindi (all Devanagari) | 6.8 s / 9.8 s | 11.3 s / 12.6 s |
+| Read-back, Hindi (romanised) | 7.3 s / 10.4 s | 6.5 s / 13.0 s |
+| Read-back, English | 8.0 s / 10.7 s | 11.8 s / 14.8 s |
+| Read-back, Telugu | 8.1 s / 11.4 s | 12.0 s / 14.5 s |
+| Opening line, Hindi | 4.7 s / 6.1 s | 5.0 s / 6.6 s |
+| Filler, Hindi / Telugu | 1.3 s / 0.7 s | 2.3 s / 0.5 s |
+
+What this shows:
+
+- **TTS is barely faster than playback:** synthesis takes 0.5–0.9 × the audio length. Waiting for a whole sentence before playing is not an option. The voice bot must stream (Pipecat's `SarvamTTSService` uses the WebSocket), and replies must stay short. Read-backs of a long cart will take more than 10 s to say.
+- **v4 Flash was not faster than v3** through REST, and its default voice speaks more slowly (audio about 30% longer for the same text). There is no reason yet to prefer it; streaming time-to-first-byte in the live test decides.
+- **Pronunciation is not judged yet.** The user needs to listen to the WAVs (Devanagari vs romanised Hindi, numbers, ₹ amounts, Telugu).
+
+**Speech-to-text round trip (Saaras v4 REST, `language_code="unknown"`, on the clean synthetic audio above):**
+
+- **Language detection:** correct on all 15 samples in both modes (hi-IN, en-IN, te-IN), probability ≥ 0.998. That includes Hinglish read-backs (hi-IN) and "can we continue in English" (en-IN). This supports the §8 language policy, subject to the live test on real speech.
+- **Numbers:**
+  - `transcribe` mode wrote every spoken number as digits in Hindi, English and Telugu ("पंद्रह" → 15, "fifteen" → 15, "పదిహేను" → 15). It also turned "एक सेकंड" into "1 सेकंड".
+  - `codemix` mode wrote digits in Hindi and Telugu but **left English number words as words** ("Send fifteen pieces of Parachute five hundred ml").
+  - So the §7b number parser must handle English number words if codemix stays the mode.
+- **Brand names:**
+  - `codemix` writes brands in Latin script ("Parachute", "Saffola Gold"), which suits SKU matching.
+  - `transcribe` writes them in Devanagari or Telugu script ("पैराशूट", "సఫోలా").
+  - There were two mishearings without keyterms: "Saffola" became "सफोना / Saphona" and "Safola". The streaming bot passes brand keyterms, so the live test should show whether they help.
+- **Speed:** REST transcription took 0.2–1.4 s per utterance. That is not streaming latency; the live test measures that.
+
+### 4.2 LLM tool choice (`check_llm_tools.py`)
+
+**Run 1: `sarvam-105b-conversations`, first prompt, 36 cases × 3 runs.** Raw data: `out/llm_tools_sarvam-105b-conversations_*.jsonl`.
+
+| Measure | Result |
+|---|---|
+| Score as first computed (tool choice only) | 100/108 = 92.6% |
+| One request failed after 3 retries with HTTP 429 (rate limit) | Excluded from scoring; reported as an infrastructure finding |
+| **Strict score** (tool choice + spoken-text checks + no SKU codes spoken), 107 answered | **96/107 = 89.7%**: below the 90% bar |
+| Strict score with the server-side unit guard | 99/107 = 92.5% |
+| Time to first token p50 / p95 | 0.15 s / 0.31 s |
+| Full response p50 / p95 | 0.23 s / 0.50 s |
+
+The first scoring was too lenient: a "clarifying question" counted as a pass whatever it said. A manual review of every spoken reply found two of those passes were bad, and the check was then tightened to look at text.
+
+| Case | What went wrong | Runs | Fix |
+|---|---|---|---|
+| hi-05 "Parachute 500 ml के 2 बॉक्स" | Logged as **2 pieces** (`unit="piece"`, `raw_phrase="2 box"`) | 3/3 | Deterministic guard: `set_cart_item` also checks the retailer's own last turn for box/peti/carton/case. The model's `unit` argument can't be trusted. |
+| hi-04 "Parachute की छोटी बोतल 5" | Picked P002 without asking about the three 200 ml variants | 3/3 | Prompt: group the catalogue by product, and spell out "small bottle is not a pack". A deterministic pack guard is a Phase 4 candidate; it is hard because a pack the agent itself offered and the retailer accepted is legitimate. |
+| hi-03 "सफ़ोला गोल्ड 10 लीटर" | Claimed "only the 5 litre pack exists" (false) and offered 6 × 5 L; once said "P007" aloud | 2/3 | Prompt: never claim a pack is unavailable without `check_item`; never say SKU codes |
+| hi-21 "अभी कुछ नहीं चाहिए" | Kept pushing Saffola Oats after a clear decline (CS09) | 2/3 | Prompt: no product suggestions in a reply to a decline, busy signal or complaint |
+| hi-10 complaint | Apologised but did not call `log_case` | 1/3 | Prompt rule above. A post-call transcript classifier is a possible backstop. |
+
+Finding: **pass rate alone hides the dangerous failures.** The units and ambiguity mistakes would have created wrong orders, and they happen consistently (3/3), not at random. This backs ADR-006: rules that protect money have to be enforced in code on the retailer's own words.
+
+**Run 2: revised prompt (catalogue grouped by product; rules on unavailable packs, SKU codes and declines) plus the unit guard. Both Sarvam models, 36 × 3 each, no API errors.**
+
+| Measure | `sarvam-105b-conversations` | `sarvam-105b` (default reasoning) |
+|---|---|---|
+| Strict score | 103/108 = 95.4% | 103/108 = 95.4% |
+| With server guards | 104/108 = 96.3% | 103/108 = 95.4% |
+| By language (strict): hi / hinglish / en / te | 89.7% / 97.0% / 100% / 100% | 100% / 84.8% / 100% / 100% |
+| Time to first token p50 / p95 | **0.14 s / 0.25 s** | 0.81 s / 3.24 s |
+| Full response p50 / p95 | **0.22 s / 0.35 s** | 0.93 s / 3.39 s |
+
+Remaining failures:
+
+- `conversations`, hi-21 (3/3): pushes products after "nothing needed", even with the prompt rule.
+- `conversations`, hi-04 (1/3): asked the right question but said SKU codes aloud.
+- `105b`, hi-02 (3/3): asked which of the three Parachute 200 ml oils was meant. **This was a test error, not a model error.** The catalogue really has three Parachute 200 ml SKUs, and the revised prompt tells the agent to ask. The expectation now accepts either P002 or a clarification that names the variants. This is a correction of the test, recorded here; it is not a lowered bar.
+- `105b`, hi-19: a garbled question about the 500 ml pack.
+- `105b`, hi-04 (1/3): picked P002 without asking.
+
+Reading: reasoning gives `sarvam-105b` no accuracy advantage here, but costs 4× median latency and a p95 over 3 s, which is too slow for live voice. **`sarvam-105b-conversations` is the model to carry forward.**
+
+Follow-up changes before run 3:
+
+1. Prompt: a decline now means "thank without naming a product, then `end_call(DECLINED)`", which moves the call out of the ORDER stage.
+2. Voice bot: a deterministic TTS text filter strips SKU codes before speech, as a second line of defence. The check still scores the raw text, so the filter does not inflate the numbers.
+
+**Run 3: `sarvam-105b-conversations` with both follow-up changes, 36 × 3, no API errors.**
+
+| Measure | Result |
+|---|---|
+| Strict score (model alone) | **104/108 = 96.3%**: meets the ≥ 90% bar |
+| With server guards | **107/108 = 99.1%** |
+| By language (strict): hi / hinglish / en / te | 89.7% / 100% / 100% / 100% |
+| Time to first token p50 / p95 | 0.15 s / 0.26 s |
+| Full response p50 / p95 | 0.25 s / 0.51 s |
+
+- hi-21 (decline) now passes 3/3: the agent calls `end_call(DECLINED)` without naming a product.
+- hi-05 ("2 boxes") is still wrong in the model in 3/3 runs, and is caught by the unit guard in 3/3. That is the reason the rule lives in code.
+- hi-13 (1/3): called `check_item` before `request_readback`. Harmless: an extra stock check, no wrong order.
+- The hi language bucket's 89.7% is entirely hi-05; with the guard it is 100%.
+
+Limits of this evidence: single-turn, scripted utterances on one retailer (R022). Multi-turn reliability belongs to the Phase 5 simulation harness.
+
+Infrastructure finding: one sequential stream of requests about 0.3 s apart hit Sarvam's rate limit once. The check now paces requests at 0.5 s and backs off 3/6/12/24 s. For scale planning, Sarvam's concurrency and rate limits for this account tier are **unknown** and need confirming with Sarvam.
+
+### 4.3 Pipeline smoke test (browser pane, 2026-12-08)
+
+The browser pane blocks the microphone, so turns were typed into the Pipecat client's message box. Typed text arrives as `RTVISendTextFrame`; `TranscriptTap` now records it as a retailer turn. This covers everything except speech-to-text, VAD, turn-taking and barge-in, which need the live voice test.
+
+Verified in a live pipeline (server logs and session logs):
+
+| What | Result |
+|---|---|
+| Stage swap via `LLMContext.set_tools` and the system message (V11) | VERIFY → ORDER after `confirm_identity`; the next reply used the brief |
+| Tool error handling | `EXCEEDS_STOCK` (20 asked, 11 available): agent said only 11 were available and offered 11 |
+| Reconfirmation (§7b) | `NEEDS_RECONFIRM` for 8 pieces (R022 averages 2 a month); cleared only after the retailer restated "8" |
+| Verbatim read-back (V8, V9) | Spoken exactly as built by code and added to the context; LLM silent |
+| Read-back completion tracking | Marked `completed` 7.65 s after `request_readback`, once its audio finished |
+| Confirmation gate | `confirm_order(v1)` committed after a typed "हाँ, कन्फर्म कर दीजिए" |
+| Decline | `end_call(DECLINED)`, goodbye template, graceful pipeline end after the audio |
+| LLM time to first byte, live | 0.13–0.32 s; one tool turn was 0.21 s + tool 2 ms + 0.13 s |
+| Streaming TTS, live | Time to first byte 0.29–0.53 s; time to first audio 0.42–0.60 s (includes 0.13–0.28 s of leading silence in the audio) |
+| One tool turn, request to bot speaking | 0.74 s, excluding speech-to-text and turn detection |
+| Sarvam prompt cache | 1,312 of 1,357 and 2,496 of 2,555 prompt tokens read from cache; misses on the request after a stage change |
+
+Problems found and fixed:
+
+1. **The LLM dropped the AI disclosure** from its greeting despite the prompt. The opening is now a fixed template spoken by code (ADR-014).
+2. **The LLM called `end_call` without a goodbye**, and a filler then fired into the closing pipeline. The goodbye is now a template spoken by `end_call` (it states the order value, and "will be sent to the distributor", never delivery). Fillers are suppressed once the call is closing.
+3. **The catalogue listed one selling unit per product**, so the 5 L Saffola Gold showed as "per 1-litre pack" and the agent said "4 पीस" for 5 L packs. Units are now listed per pack.
+
+Not yet verified (needs the live voice test): speech-to-text on real speech, brand keyterms, VAD and turn-taking, barge-in, read-back *interruption*, the language-switch policy, and the latency probe's per-turn split. The probe only records voice turns, so it has no data yet.
+
+Style notes for Phase 4 prompts: the agent says "cart" to retailers, and phrases reconfirmation as "much more than your usual demand", which could sound judgemental.
 
 ## 5. Go/no-go
 

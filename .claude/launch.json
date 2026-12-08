@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "voice-bot-spike",
+      "runtimeExecutable": "/Users/charan/Downloads/mereko/.venv/bin/python",
+      "runtimeArgs": ["/Users/charan/Downloads/mereko/spikes/phase0/voice_bot.py", "-t", "webrtc"],
+      "port": 7860
+    }
+  ]
+}

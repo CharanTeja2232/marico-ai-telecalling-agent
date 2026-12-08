@@ -6,7 +6,7 @@ Each record states the context, the alternatives considered, the decision, why, 
 |---|---|---|
 | [001](#adr-001-single-tool-calling-agent-with-a-deterministic-stage-machine) | Single tool-calling agent with a deterministic stage machine | Accepted |
 | [002](#adr-002-pipecat-for-voice-framework-free-agent-core-no-langgraph) | Pipecat for voice; framework-free agent core; no LangGraph | Accepted |
-| [003](#adr-003-sarvam-for-speech-and-the-first-llm-candidate) | Sarvam for speech and the first LLM candidate | Accepted, pending Phase 0 evidence |
+| [003](#adr-003-sarvam-for-speech-and-the-first-llm-candidate) | Sarvam for speech; `sarvam-105b-conversations` as the LLM | Accepted; LLM confirmed by Phase 0 measurements |
 | [004](#adr-004-postgres-as-the-source-of-truth) | Postgres (in Docker) as the source of truth | Accepted |
 | [005](#adr-005-precomputed-call-briefs-with-live-validation) | Precomputed call briefs with live validation | Accepted |
 | [006](#adr-006-order-confirmation-judged-on-the-retailers-own-words) | Order confirmation judged on the retailer's own words | Accepted |
@@ -17,6 +17,7 @@ Each record states the context, the alternatives considered, the decision, why, 
 | [011](#adr-011-session-concurrency-control) | Session concurrency control | Accepted |
 | [012](#adr-012-latency-measured-as-meaningful-response-separately-from-filler) | Latency measured as meaningful response, separately from filler | Accepted |
 | [013](#adr-013-rule-based-explainable-recommendations) | Rule-based, explainable recommendations | Accepted |
+| [014](#adr-014-legally-and-commercially-significant-utterances-are-templates) | Legally and commercially significant utterances are templates | Accepted |
 
 ---
 
@@ -80,7 +81,15 @@ Each record states the context, the alternatives considered, the decision, why, 
   - Documented: language coverage, from Sarvam docs and installed SDK source.
   - Verified in source: `SarvamLLMService` supports `sarvam-105b`, `sarvam-105b-conversations` (/v1 API) and some hosted third-party models.
   - Pipecat's source comments say `sarvam-105b` with reasoning turned off skips some Hindi/Hinglish tool calls. That is unverified by us.
-  - Not yet measured: accuracy and latency.
+  - **Measured (Phase 0, 2026-12-08; [report §4.2](spikes/phase0-report.md#42-llm-tool-choice-check_llm_toolspy)):**
+    - Both `sarvam-105b-conversations` and `sarvam-105b` (with reasoning) scored 95.4% strict on 36 scripted cases × 3 runs.
+    - Reasoning made `sarvam-105b` about 4× slower: full response p50 0.93 s, p95 3.39 s, against 0.22 s and 0.35 s.
+    - After the prompt fixes, `sarvam-105b-conversations` reached 96.3% strict and 99.1% with server guards, with a full response in 0.25 s p50 and 0.51 s p95.
+  - **Decision update:** the LLM is `sarvam-105b-conversations`. No fallback provider is needed for now.
+  - Speech:
+    - Saaras detected the language correctly on all 15 synthetic samples.
+    - Live streaming Bulbul v3 reached first audio in 0.42–0.60 s. Bulbul v4 Flash showed no speed advantage over REST.
+    - Real-speech accuracy is still unmeasured (live voice test).
 
 ## ADR-004: Postgres as the source of truth
 
@@ -118,7 +127,15 @@ Each record states the context, the alternatives considered, the decision, why, 
   Suspicious quantities are reconfirmed the same way (plan §7b).
 - **Rationale:** No single signal is reliable; requiring agreement makes a false "yes" unlikely. The read-back is built by code, so what the retailer hears is exactly what gets committed.
 - **Trade-offs:** Sometimes an extra "yes or no?" question. One more LLM call at confirmation.
-- **Evidence:** Design reasoning. Phase 4 tests cover it. Phase 0 checks only that read-back completion can be detected in Pipecat.
+- **Evidence:**
+  - Phase 0 measured the core assumption: LLM arguments can't be trusted for money-critical facts.
+    - For "Parachute 500 ml के 2 बॉक्स", `sarvam-105b-conversations` sent `unit="piece"` in 9 of 9 runs. It did that even while writing "2 box" into `raw_phrase` itself.
+    - A guard that reads the retailer's own transcript caught all 9.
+  - Phase 0 also showed, live, that:
+    - read-back completion can be detected from Pipecat frames;
+    - reconfirmation clears only when the retailer restates the number;
+    - confirmation commits only after the retailer's reply.
+  - The "meaning" classifier is not built yet (Phase 4).
 
 ## ADR-007: Session-level language policy; Hindi, English, Telugu
 
@@ -196,3 +213,25 @@ Each record states the context, the alternatives considered, the decision, why, 
 - **Evidence:** Measured on the workbook:
   - At `cover_ratio` 1.0, 508 of 1,000 rows are due (median 5 per retailer).
   - All 13 retailers flagged for an "oats cross-sell" already buy oats.
+
+## ADR-014: Legally and commercially significant utterances are templates
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** The prompt told the LLM to disclose that it is an AI, but in the Phase 0 smoke test the generated greeting left the disclosure out. In CLOSE, it ended the call without any goodbye. Some sentences carry legal or commercial weight: the AI disclosure, the order read-back, and the statement of what was ordered and what happens next.
+- **Alternatives:**
+  - Stronger prompt wording.
+  - A post-check on LLM output that regenerates when something is missing.
+  - Fixed templates spoken by code.
+- **Decision:** Three utterances are templates per language, filled from data and spoken through `TTSSpeakFrame`:
+  - the opening (with the AI disclosure);
+  - the read-back;
+  - the closing (states the order value and that it "will be sent to the distributor", never a delivery promise).
+
+  Everything else stays generated by the LLM.
+- **Rationale:** A prompt can only make an omission less likely. A template makes it impossible, and these are the sentences where an omission matters. Templates are also faster, since no LLM call is needed.
+- **Trade-offs:**
+  - Less natural variety in those sentences.
+  - Every enabled language needs its templates written and reviewed (part of "enabling" a language, plan §8).
+- **Evidence:**
+  - Smoke test 2026-12-08: the generated greeting had no disclosure. The LLM called `end_call` with no goodbye.
+  - After the change, both templates were spoken and the call ended gracefully ([report §4.3](spikes/phase0-report.md#43-pipeline-smoke-test-browser-pane-2026-12-08)).

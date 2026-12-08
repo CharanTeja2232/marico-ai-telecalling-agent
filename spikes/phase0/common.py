@@ -67,6 +67,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "filler": "बस एक सेकंड।",
         "units": {"piece": "पीस", "1-litre pack": "पैक", "5-litre pack": "पैक", "sachet": "सैशे"},
         "readback": "तो आपका ऑर्डर है: {lines}। कुल ₹{total}। क्या मैं ये ऑर्डर प्लेस कर दूँ?",
+        "opening": "नमस्ते! मैं Marico डिस्ट्रीब्यूटर की तरफ़ से एक AI असिस्टेंट बोल रहा हूँ। क्या मेरी बात {shop} से हो रही है?",
+        "closing_order": "धन्यवाद! आपका ₹{value} का ऑर्डर दर्ज हो गया है और डिस्ट्रीब्यूटर को भेज दिया जाएगा। आपका दिन शुभ हो!",
+        "closing": "धन्यवाद, आपका दिन शुभ हो!",
         "affirm": ["हाँ", "हां", "हा", "जी हाँ", "ठीक है", "कर दो", "कर दीजिए", "भेज दो", "कन्फर्म",
                    "haan", "han", "theek hai", "kar do", "kar dijiye", "bhej do", "confirm", "ok", "okay"],
         "negate": ["नहीं", "नही", "रुको", "रुकिए", "लेकिन", "मगर", "बदल", "nahi", "nahin", "ruko",
@@ -78,6 +81,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "filler": "One moment, please.",
         "units": {"piece": "pieces", "1-litre pack": "packs", "5-litre pack": "packs", "sachet": "sachets"},
         "readback": "So your order is: {lines}. Total ₹{total}. Shall I place this order?",
+        "opening": "Hello! This is an AI assistant calling for your Marico distributor. Am I speaking with {shop}?",
+        "closing_order": "Thank you! Your order of ₹{value} is recorded and will be sent to your distributor. Have a good day!",
+        "closing": "Thank you, have a good day!",
         "affirm": ["yes", "yeah", "yep", "confirm", "go ahead", "place it", "ok", "okay", "sure", "done"],
         "negate": ["no", "not", "wait", "change", "but", "hold on", "stop"],
     },
@@ -90,6 +96,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "filler": "ఒక్క సెకను.",
         "units": {"piece": "పీసులు", "1-litre pack": "ప్యాక్‌లు", "5-litre pack": "ప్యాక్‌లు", "sachet": "సాషేలు"},
         "readback": "మీ ఆర్డర్: {lines}. మొత్తం ₹{total}. ఈ ఆర్డర్ ప్లేస్ చేయమంటారా?",
+        "opening": "నమస్తే! నేను Marico డిస్ట్రిబ్యూటర్ తరఫున AI అసిస్టెంట్‌ని. నేను {shop} వారితో మాట్లాడుతున్నానా?",
+        "closing_order": "ధన్యవాదాలు! మీ ₹{value} ఆర్డర్ నమోదైంది, డిస్ట్రిబ్యూటర్‌కు పంపబడుతుంది. శుభదినం!",
+        "closing": "ధన్యవాదాలు, శుభదినం!",
         "affirm": ["అవును", "సరే", "చేయండి", "ఓకే", "కన్ఫర్మ్", "avunu", "sare", "cheyandi", "ok", "okay", "confirm"],
         "negate": ["వద్దు", "కాదు", "ఆగండి", "కానీ", "మార్చండి", "vaddu", "kaadu", "aagandi", "kaani", "maarchandi", "wait", "change"],
     },
@@ -396,8 +405,18 @@ class SpikeSession:
             "- Quantities: darjan or dozen = 12 and aadha darjan = 6; convert those to pieces and put the "
             "retailer's words in raw_phrase. Never convert boxes, peti, cartons or cases: pass the unit "
             "exactly as said.\n"
-            "- If the product or pack is ambiguous (for example 'Parachute small bottle', or Saffola Gold "
-            "litres when 1 litre and 5 litre packs exist), ask which pack before calling set_cart_item.\n"
+            "- Several products share a pack size (three different Parachute 200 ml oils) and some come in "
+            "several packs (Saffola Gold 1 litre and 5 litre). If the retailer has not named both the exact "
+            "product and the pack, ask which one before calling set_cart_item. 'Small bottle' or 'big bottle' "
+            "is not a pack.\n"
+            "- Only mention products and packs listed in the catalogue. Never say a pack is unavailable unless "
+            "check_item said so. Never say SKU codes such as P001 aloud.\n"
+            "- Suggest at most one product per reply. If the retailer is busy or complains, do not suggest any "
+            "product in that reply: acknowledge and record it with the right tool.\n"
+            "- If the retailer says they need nothing today, respect it: do not name any product, and call "
+            "end_call with outcome DECLINED.\n"
+            "- To finish the call, call end_call with the outcome. The goodbye is spoken automatically, so do "
+            "not say goodbye yourself.\n"
             "- If a tool returns ok=false, follow its hint and do not repeat the same call unchanged.\n"
             "- Busy retailer: schedule_callback. Wants a person: log_case human_request. Complaint: "
             "log_case complaint. Discount request: say you cannot offer discounts and log_case "
@@ -406,11 +425,10 @@ class SpikeSession:
         )
         if self.stage == "VERIFY":
             stage = (
-                f"\nStage: VERIFY. You only know the shop name: {r.shop}, {r.city}. Greet, say you are an "
-                "AI assistant calling for their Marico distributor about their order, and ask whether you "
-                f"are speaking with someone from {r.shop}. Do not mention purchase history, products or "
-                "prices yet. When they confirm, call confirm_identity with status confirmed. If it is the "
-                "wrong person, call confirm_identity with status wrong_party."
+                f"\nStage: VERIFY. You only know the shop name: {r.shop}, {r.city}. The greeting with the AI "
+                f"disclosure has already been spoken, asking whether this is {r.shop}. Do not mention purchase "
+                "history, products or prices yet. When they confirm, call confirm_identity with status "
+                "confirmed. If it is the wrong person, call confirm_identity with status wrong_party."
             )
         elif self.stage == "ORDER":
             due = "\n".join(
@@ -421,14 +439,18 @@ class SpikeSession:
             regular = ", ".join(
                 f"{s} (last {h['last_qty']})" for s, h in r.history.items() if s not in {d['sku_id'] for d in r.due}
             )
+            families: dict[str, list[dict]] = {}
+            for item in r.catalogue.values():
+                families.setdefault(item["name"], []).append(item)
             catalogue = "\n".join(
-                f"  {c['sku_id']}: {c['name']} {c['pack']} (unit: {c['unit']})" for c in r.catalogue.values()
+                f"  {name}: " + ", ".join(f"{i['pack']} = {i['sku_id']} (per {i['unit']})" for i in items)
+                for name, items in families.items()
             )
             stage = (
                 f"\nStage: ORDER. Identity confirmed: {r.shop}, {r.city}.\n"
                 f"Items due now (suggest these one at a time, mentioning the last order):\n{due}\n"
                 f"Other items they buy: {regular}\n"
-                f"Catalogue (sku_id: product pack, selling unit):\n{catalogue}\n"
+                f"Catalogue (product: pack = sku_id; use sku_id only in tool calls):\n{catalogue}\n"
                 f"{self.cart_note()}\n"
                 "When the retailer says that is all, call request_readback. The read-back is spoken "
                 "automatically; do not repeat it."
@@ -443,8 +465,14 @@ class SpikeSession:
                 "the order, yes or no?"
             )
         else:
-            stage = "\nStage: CLOSE. Thank the retailer in one sentence, then call end_call with the outcome."
+            stage = "\nStage: CLOSE. Call end_call with the outcome now; the goodbye is spoken automatically."
         return base + stage
+
+    # ---- deterministic utterances --------------------------------------------------
+
+    def opening_line(self) -> str:
+        """Fixed template so the AI disclosure is always said (the LLM dropped it in the smoke test)."""
+        return LANGUAGES[self.language]["opening"].format(shop=self.retailer.shop)
 
     # ---- read-back ----------------------------------------------------------------
 
@@ -491,6 +519,14 @@ class SpikeSession:
             return _err("UNKNOWN_SKU", f"No SKU {sku_id}.")
         item = cat[sku_id]
         u = (unit or "").strip().lower()
+        # Judge units on the retailer's own words too, not only the LLM's `unit` argument:
+        # in Phase 0 the model logged "2 box" as unit=piece in 3 of 3 runs.
+        said = self.user_turns[-1]["text"].lower() if self.user_turns else ""
+        heard = next((w for w in NO_CONVERSION_UNITS if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", said)), None)
+        if heard and quantity > 0:
+            return _err("UNIT_CONVERSION_UNKNOWN",
+                        f"The retailer said '{heard}'. There is no conversion to {item['unit']}s. Ask how many "
+                        f"{item['unit']}s they want.")
         if u in NO_CONVERSION_UNITS:
             return _err("UNIT_CONVERSION_UNKNOWN",
                         f"No conversion from '{unit}' to {item['unit']} exists. Ask how many {item['unit']}s.")
@@ -622,7 +658,16 @@ class SpikeSession:
     def _tool_end_call(self, effects, outcome: str):
         self.ended = True
         effects["end_call"] = True
+        effects["speak_verbatim"] = self.closing_line(outcome)
         return {"ok": True}
+
+    def closing_line(self, outcome: str) -> str:
+        """Deterministic goodbye: it states the commercial result, so it must not be improvised."""
+        lang = LANGUAGES[self.language]
+        orders = [r["order"] for r in self.records if r["type"] == "order"]
+        if outcome == "ORDER_PLACED" and orders:
+            return lang["closing_order"].format(value=inr(orders[-1]["order_value_inr"]))
+        return lang["closing"]
 
 
 def _err(code: str, message: str, **hints) -> dict:
