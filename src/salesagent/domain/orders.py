@@ -42,6 +42,10 @@ def commit_order(s: Session, *, session_id: uuid.UUID, cart: Cart, agreed_prices
     call = s.get(m.CallSession, session_id)
     if call is None:
         raise DomainError("UNKNOWN_SESSION", f"No call session {session_id}.")
+    if call.stage == "ENDED":
+        # Checked after the idempotency lookup, so retrying an order committed before the call
+        # ended still returns it; a new order on a finished call is refused (review S7).
+        raise DomainError("SESSION_ENDED", "The call has ended; no new order can be placed on it.")
     retailer = s.get(m.Retailer, call.retailer_id)
 
     products = {p.sku_id: p for p in s.scalars(select(m.Product).where(m.Product.sku_id.in_(cart.lines)))}

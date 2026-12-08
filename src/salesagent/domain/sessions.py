@@ -98,7 +98,12 @@ def update_state(factory: sessionmaker[Session], session_id: uuid.UUID, change: 
 def end_session(s: Session, session_id: uuid.UUID, outcome: str, now: dt.datetime) -> m.CallSession:
     """Close the call, refusing an outcome the database contradicts. Phase 0 finding L1:
     the agent ended a call as ORDER_PLACED when no order existed, and the retailer
-    believed they had ordered."""
+    believed they had ordered.
+
+    Ending twice with the same outcome is a no-op; with a different one it is refused, so
+    a recorded outcome is never overwritten (review S5). DROPPED comes from the system when
+    the line drops; it records what the data shows, so a call that dropped after its order
+    was committed ends as ORDER_PLACED (review S6)."""
     if outcome not in OUTCOMES:
         raise DomainError("INVALID_OUTCOME", f"Unknown outcome {outcome}.", allowed=sorted(OUTCOMES))
     call = s.get(m.CallSession, session_id)
@@ -106,6 +111,13 @@ def end_session(s: Session, session_id: uuid.UUID, outcome: str, now: dt.datetim
         raise DomainError("UNKNOWN_SESSION", f"No call session {session_id}.")
     has = lambda model, *conds: s.scalar(select(exists().where(model.session_id == session_id, *conds)))  # noqa: E731
     has_order = has(m.Order)
+    dropped = outcome == "DROPPED"
+    if dropped and has_order:
+        outcome = "ORDER_PLACED"
+    if call.stage == "ENDED":
+        if call.outcome == outcome:
+            return call
+        raise DomainError("SESSION_ENDED", f"The call already ended as {call.outcome}.", outcome=call.outcome)
     if outcome == "ORDER_PLACED" and not has_order:
         raise DomainError("OUTCOME_MISMATCH", "No order was committed in this call; it cannot end as ORDER_PLACED.")
     if has_order and outcome != "ORDER_PLACED":
@@ -120,4 +132,6 @@ def end_session(s: Session, session_id: uuid.UUID, outcome: str, now: dt.datetim
         if not (dnc or has(m.ContactSuppression)):
             raise DomainError("OUTCOME_MISMATCH", "No do-not-call request was recorded in this call.")
     call.outcome, call.ended_at, call.stage = outcome, now, "ENDED"
+    if dropped:
+        call.state = {**call.state, "dropped": True}
     return call

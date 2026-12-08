@@ -41,6 +41,8 @@ def validate_quantity(product: m.Product, quantity: object, available_units: int
     """Whole selling units, at least MOQ, within live stock. Never rounds a retailer's order."""
     if isinstance(quantity, bool) or not isinstance(quantity, int | float | Decimal):
         raise DomainError("INVALID_QUANTITY", "Quantity must be a whole number of units.")
+    if not isinstance(quantity, int) and not math.isfinite(quantity):  # inf/nan used to crash (review S8)
+        raise DomainError("INVALID_QUANTITY", "Quantity must be a whole number of units.")
     if quantity != math.floor(quantity) or quantity < 0:
         raise DomainError("INVALID_QUANTITY",
                           f"Quantity must be a whole number of {product.selling_unit}s; ask the retailer.",

@@ -73,6 +73,22 @@ Last updated: 2026-12-08
     - a price changed after the read-back is refused
     - a lost OMS response doesn't create a duplicate
     - two outbox workers never double-send
+- **Phase 2 review** (2026-12-08): a critical self-review found 7 bugs, each reproduced against the test database before fixing.
+  - **High:**
+    - S2/S3: an OMS client exception or an unreadable response aborted the worker and left the order first in line, silently stalling all submissions. Both are now retryable attempts.
+    - S1: a request for a person moved the callback time the retailer had chosen. It now keeps the time and assigns the callback to a human.
+  - **Medium:**
+    - S5: an ended call could be re-ended with a different outcome. Now a no-op, or `SESSION_ENDED`.
+    - S6: a call that dropped after its order couldn't be recorded. It now ends as ORDER_PLACED with `dropped`.
+    - S7: an order could be committed on an ended call. Now refused, while an idempotent retry still returns the order.
+  - **Low:** S8: `inf` or `nan` quantities crashed. Now `INVALID_QUANTITY`.
+  - 10 regression tests added. On the old code, 9 of them fail; the 10th is the previously untested connection-error path, which already worked.
+  - **Suite: 88 passing.**
+  - Known simplifications kept on purpose:
+    - HTTP call made while holding the outbox row lock
+    - idempotency relies on the cart version bumping
+    - no limit on how far ahead a callback can be
+    - `load_state` returns a shallow copy
 
 ## In progress
 

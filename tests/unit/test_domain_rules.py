@@ -33,7 +33,7 @@ def test_valid_quantity_and_removal():
     assert validate_quantity(product(), 0, available_units=0) == 0  # removing needs no stock
 
 
-@pytest.mark.parametrize("qty", [2.5, -1, True, "5", None])
+@pytest.mark.parametrize("qty", [2.5, -1, True, "5", None, float("inf"), float("nan"), Decimal("NaN")])
 def test_fractional_negative_or_non_numeric_refused_never_rounded(qty):
     assert code(lambda: validate_quantity(product(), qty, available_units=11)) == "INVALID_QUANTITY"
 

@@ -1,8 +1,10 @@
 """OMS outbox: retries, backoff, idempotency, failures, HTTP, and concurrent workers (ADR-010)."""
 
 import datetime as dt
+import json
 import threading
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -105,6 +107,56 @@ def test_http_path_sends_idempotency_key(factory, rules, now):
     assert order.oms_status == "SUBMITTED" and order.idempotency_key in oms.accepted
     # the mock refuses requests without the header, like a real OMS should
     assert TestClient(create_app(MockOms())).post("/orders", json={"lines": [1]}).status_code == 400
+
+
+def test_client_exception_is_retried_and_does_not_block_the_queue(factory, rules, now):
+    """Review S2: one order whose submission raises must not stall the orders behind it."""
+    first = place_order(factory, rules, retailer="R022", sku="P002", qty=1)
+    second = place_order(factory, rules, retailer="R023", sku="P002", qty=1)
+    oms, poisoned = MockOms(), get(factory, first).idempotency_key
+
+    class Buggy:
+        def submit(self, payload, key):
+            if key == poisoned:
+                raise RuntimeError("bug in client")
+            return oms.submit(payload, key)
+
+    process_outbox(factory, Buggy(), now=now, rules=rules)
+    a, b = get(factory, first), get(factory, second)
+    assert (a.oms_status, a.oms_attempts) == ("RETRY", 1) and "RuntimeError" in a.oms_last_error
+    assert b.oms_status == "SUBMITTED"
+
+
+def test_unreadable_success_response_is_retried_without_duplicate(factory, rules, now):
+    """Review S3: a 2xx we can't parse may still have been accepted; retrying with the
+    same key is safe and returns the original reference."""
+    oms, replies = MockOms(), []
+
+    def handler(request):
+        code, body = oms.handle(json.loads(request.content), request.headers.get("Idempotency-Key"))
+        replies.append(code)
+        if len(replies) == 1:
+            return httpx.Response(code, headers={"content-type": "application/json"}, content=b"<html>oops")
+        return httpx.Response(code, json=body)
+
+    client = HttpOmsClient("http://oms", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    oid = place_order(factory, rules)
+    process_outbox(factory, client, now=now, rules=rules)
+    assert get(factory, oid).oms_status == "RETRY"
+    process_outbox(factory, client, now=now + dt.timedelta(seconds=31), rules=rules)
+    order = get(factory, oid)
+    assert order.oms_status == "SUBMITTED" and order.oms_reference == "OMS-00001" and len(oms.accepted) == 1
+
+
+def test_connection_error_is_retried(factory, rules, now):
+    def refuse(request):
+        raise httpx.ConnectError("connection refused")
+
+    client = HttpOmsClient("http://oms", client=httpx.Client(transport=httpx.MockTransport(refuse)))
+    oid = place_order(factory, rules)
+    process_outbox(factory, client, now=now, rules=rules)
+    order = get(factory, oid)
+    assert order.oms_status == "RETRY" and "ConnectError" in order.oms_last_error
 
 
 def test_concurrent_workers_send_each_order_once(factory, rules, now):

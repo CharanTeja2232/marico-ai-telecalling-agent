@@ -301,6 +301,60 @@ def test_callback_time_rules(factory, rules, now):
     assert late.hints["suggested"].startswith("2026-11-21T09:00")
 
 
+def test_person_request_keeps_the_time_the_retailer_chose(factory, rules, now):
+    """Review S1: 'call me tomorrow 6 pm', then 'I want the sales rep' must keep 6 pm."""
+    sid = start(factory)
+    chosen = dt.datetime(2026, 11, 21, 18, 0, tzinfo=IST)
+    with factory.begin() as s:
+        cases.schedule_callback(s, session_id=sid, retailer_id="R022", due_at=chosen, reason="tomorrow 6 pm",
+                                assignee="ai", now=now, rules=rules)
+        cases.log_case(s, session_id=sid, retailer_id="R022", case_type="human_request", summary="wants the rep",
+                       now=now, rules=rules)
+    with factory() as s:
+        rows = s.scalars(select(m.Callback)).all()
+    assert len(rows) == 1 and rows[0].due_at == chosen and rows[0].assignee == "human"
+
+
+def test_ending_twice_never_overwrites_the_outcome(factory, now):
+    """Review S5."""
+    sid = start(factory)
+    with factory.begin() as s:
+        sessions.end_session(s, sid, "DECLINED", now)
+    with factory.begin() as s:
+        assert sessions.end_session(s, sid, "DECLINED", now).outcome == "DECLINED"  # repeat is a no-op
+        e = code_of(lambda: sessions.end_session(s, sid, "WRONG_PARTY", now))
+    assert e.code == "SESSION_ENDED" and e.hints["outcome"] == "DECLINED"
+
+
+def test_drop_after_an_order_records_order_placed(factory, rules, now):
+    """Review S6: the line drops after the order was committed."""
+    sid, plain = start(factory), start(factory, "R023")
+    cart, quote = build_cart(factory, "R022", {"P001": 2})
+    commit(factory, sid, cart, quote, rules)
+    with factory.begin() as s:
+        call = sessions.end_session(s, sid, "DROPPED", now)
+        assert call.outcome == "ORDER_PLACED" and call.state["dropped"] is True
+        assert sessions.end_session(s, plain, "DROPPED", now).outcome == "DROPPED"  # no order: stays DROPPED
+
+
+def test_no_new_order_on_an_ended_call_but_retry_returns_existing(factory, rules, now):
+    """Review S7."""
+    sid = start(factory)
+    cart, quote = build_cart(factory, "R022", {"P001": 2})
+    order_id = commit(factory, sid, cart, quote, rules)
+    with factory.begin() as s:
+        sessions.end_session(s, sid, "ORDER_PLACED", now)
+    assert commit(factory, sid, cart, quote, rules) == order_id  # idempotent retry still works
+    cart.version += 1  # a different cart version would be a new order
+    assert code_of(lambda: commit(factory, sid, cart, quote, rules)).code == "SESSION_ENDED"
+    other = start(factory, "R023")
+    with factory.begin() as s:
+        sessions.end_session(s, other, "DECLINED", now)
+    cart_b, quote_b = build_cart(factory, "R023", {"P001": 1})
+    assert code_of(lambda: commit(factory, other, cart_b, quote_b, rules)).code == "SESSION_ENDED"
+    assert stock(factory, "D003", "P001") == 9  # only the first order took stock
+
+
 def test_person_request_opens_case_and_books_human_callback(factory, rules, now):
     sid = start(factory)
     with factory.begin() as s:

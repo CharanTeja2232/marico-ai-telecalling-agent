@@ -57,8 +57,18 @@ class HttpOmsClient:
             r = self._client.post(f"{self._base}/orders", json=payload, headers={"Idempotency-Key": idempotency_key})
         except httpx.HTTPError as e:
             return OmsResult(0, error=f"{type(e).__name__}: {e}")
-        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-        return OmsResult(r.status_code, reference=body.get("reference"), error=body.get("error"))
+        try:
+            body = r.json()
+            if not isinstance(body, dict):
+                raise ValueError("response body is not a JSON object")
+        except ValueError:
+            if 200 <= r.status_code < 300:
+                # It may have been accepted, but we can't read the reference. Retrying is safe:
+                # the same idempotency key returns the same order.
+                return OmsResult(0, error=f"unreadable {r.status_code} response")
+            body = {}
+        return OmsResult(r.status_code, reference=body.get("reference"),
+                         error=body.get("error") or (None if r.is_success else r.reason_phrase))
 
 
 def process_outbox(factory: sessionmaker[Session], client: OmsClient, *, now: dt.datetime, rules: BusinessRules,
@@ -77,7 +87,13 @@ def process_outbox(factory: sessionmaker[Session], client: OmsClient, *, now: dt
             ).first()
             if order is None:
                 break
-            _apply(s, order, client.submit(order.oms_payload, order.idempotency_key), now, rules)
+            try:
+                result = client.submit(order.oms_payload, order.idempotency_key)
+            except Exception as e:  # noqa: BLE001
+                # Any client failure is a retryable attempt. If it escaped instead, this order would
+                # stay first in line forever and silently block every other order (review S2).
+                result = OmsResult(0, error=f"client error {type(e).__name__}: {e}")
+            _apply(s, order, result, now, rules)
             results.append((str(order.order_id), order.oms_status))
     return results
 

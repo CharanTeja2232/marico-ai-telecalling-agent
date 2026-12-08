@@ -31,10 +31,7 @@ def schedule_callback(s: Session, *, session_id: uuid.UUID | None, retailer_id: 
                           suggested=next_calling_slot(due_at, rules).isoformat())
     if assignee not in ("ai", "human"):
         raise DomainError("INVALID_ASSIGNEE", "Assignee must be ai or human.")
-    existing = None
-    if session_id is not None:
-        existing = s.scalar(select(m.Callback).where(m.Callback.session_id == session_id,
-                                                     m.Callback.status == "PENDING"))
+    existing = _pending_callback(s, session_id)
     if existing is not None:
         existing.due_at, existing.reason, existing.assignee = due_at, reason, assignee
         return existing
@@ -48,18 +45,30 @@ def schedule_callback(s: Session, *, session_id: uuid.UUID | None, retailer_id: 
 def log_case(s: Session, *, session_id: uuid.UUID | None, retailer_id: str, case_type: str, summary: str,
              sku_ids: list[str] | None = None, verified_party: bool = True, now: dt.datetime,
              rules: BusinessRules) -> m.Case:
-    """Complaints and requests for a person go to a human; a person-request also books a
-    human callback at the next calling slot."""
+    """Complaints and requests for a person go to a human. A person-request hands the call's
+    callback to a human: it keeps a time the retailer already chose, and only books the next
+    calling slot when there is none (review S1: it used to move the retailer's chosen time)."""
     if case_type not in CASE_TYPES:
         raise DomainError("INVALID_CASE_TYPE", f"Unknown case type {case_type}.", allowed=sorted(CASE_TYPES))
     case = m.Case(session_id=session_id, retailer_id=retailer_id, type=case_type, summary=summary,
                   sku_ids=sku_ids or [], needs_human=case_type in NEEDS_HUMAN, verified_party=verified_party)
     s.add(case)
     if case_type == "human_request":
-        schedule_callback(s, session_id=session_id, retailer_id=retailer_id, due_at=next_calling_slot(now, rules),
-                          reason=f"Retailer asked for a person: {summary}", assignee="human", now=now, rules=rules)
+        reason = f"Retailer asked for a person: {summary}"
+        existing = _pending_callback(s, session_id)
+        if existing is not None:
+            existing.assignee, existing.reason = "human", f"{existing.reason}; {reason}"
+        else:
+            schedule_callback(s, session_id=session_id, retailer_id=retailer_id, due_at=next_calling_slot(now, rules),
+                              reason=reason, assignee="human", now=now, rules=rules)
     s.flush()
     return case
+
+
+def _pending_callback(s: Session, session_id: uuid.UUID | None) -> m.Callback | None:
+    if session_id is None:
+        return None
+    return s.scalar(select(m.Callback).where(m.Callback.session_id == session_id, m.Callback.status == "PENDING"))
 
 
 def request_do_not_call(s: Session, *, session_id: uuid.UUID, retailer_id: str, reason: str,
