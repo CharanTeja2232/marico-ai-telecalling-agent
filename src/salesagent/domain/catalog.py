@@ -75,6 +75,8 @@ def check_unit(product: m.Product, unit_said: str | None, retailer_words: str | 
         raise DomainError("UNIT_CONVERSION_UNKNOWN",
                           f"There is no conversion from '{heard or unit}' to {product.selling_unit}. "
                           f"Ask how many {product.selling_unit}s.", selling_unit=product.selling_unit)
+    if unit and unit.replace(" ", "") == normalise_unit(product.pack_size_label).replace(" ", ""):
+        return  # the pack size, e.g. "500 ml": "3 of the 500 ml" is 3 units; no conversion implied
     if unit and unit not in accepted_units(product.selling_unit):
         raise DomainError("UNIT_MISMATCH",
                           f"{product.product_name} {product.pack_size_label} is sold per {product.selling_unit}. "

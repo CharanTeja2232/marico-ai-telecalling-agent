@@ -97,7 +97,7 @@ class Conversation:
         """One retailer turn. `language` comes from speech-to-text in voice mode; in text mode
         it is guessed from the script."""
         with self._lock:
-            if self.state.stage == "ENDED":
+            if self.state.stage == "ENDED" or not text.strip():  # blank turns are not turns (review P7)
                 return []
             detected = language or detect_text_language(text)
             self.state.user_turns.append(Turn(text=text, language=detected))
@@ -158,6 +158,12 @@ class Conversation:
             if self.state.stage == "ENDED":
                 return out
         self._event("error", {"message": f"stopped after {self.MAX_STEPS} LLM rounds in one turn"})
+        if not out:
+            # Never dead air (review P5): ask the retailer to repeat rather than say nothing.
+            text = templates.lang(self.state.language)["fallback"]
+            out.append(Say(text, "template"))
+            self.messages.append({"role": "assistant", "content": text})
+            self._event("agent", {"text": text, "source": "template"})
         return out
 
     def _prompt(self) -> str:

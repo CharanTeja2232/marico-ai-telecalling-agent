@@ -337,3 +337,70 @@ def test_a_plain_yes_does_not_add_something_else(factory, rules):
     c.handle("हाँ जी")
     c.handle("हाँ, डाल दो")
     assert tool_results(factory, c, "set_cart_item")[0]["error"] == "ITEM_NOT_REQUESTED"
+
+
+# =========================================================================== Phase 4 review regressions
+
+
+def test_an_unexpected_tool_error_is_contained(factory, rules, monkeypatch):
+    """Review P3: a ValueError inside a tool crashed the turn: no reply, state not saved."""
+    from salesagent.agent.tools import ToolExecutor
+
+    def broken(self, s, effects, **kwargs):
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(ToolExecutor, "_check_item", broken)
+    llm = ScriptedLLM(*IDENTITY, call(("check_item", {"sku_id": "P001"})), say("माफ़ कीजिए, अभी रेट नहीं मिल पाया।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("Parachute का रेट?")
+    assert out and tool_results(factory, c, "check_item")[0]["error"] == "INTERNAL_ERROR"
+    with factory() as s:
+        assert len(s.get(m.CallSession, c.session_id).state["user_turns"]) == 2  # the turn was saved
+
+
+def test_negative_shelf_stock_is_a_bad_argument(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("check_item", {"sku_id": "P001", "reported_shelf_stock": -1})), say("ok"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("Parachute कितना बचा है?")
+    assert tool_results(factory, c, "check_item")[0]["error"] == "BAD_ARGUMENTS"
+
+
+def test_callback_mid_order_keeps_the_order(factory, rules):
+    """Review P4: booking a callback moved the call to CLOSE and stranded the order."""
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 3)), say("ok"),
+                      call(("schedule_callback", {"due_at": "2026-11-21T18:00:00+05:30", "reason": "oats",
+                                                  "assignee": "ai"})), say("कल 6 बजे call करेंगे।"),
+                      call(("request_readback", {})),
+                      call(("confirm_order", {"cart_version": 1}), ("end_call", {"outcome": "ORDER_PLACED"})))
+    c = start(factory, rules, llm)
+    for text in ("हाँ जी", "Parachute 500 ml के 3 पीस", "Oats के लिए कल 6 बजे call करना", "अभी वाला पढ़ के सुनाओ",
+                 "हाँ, कर दीजिए"):
+        c.handle(text)
+    assert c.state.outcome == "ORDER_PLACED" and orders(factory) == 1
+    with factory() as s:
+        assert s.scalar(select(func.count()).select_from(m.Callback)) == 1  # and the callback stands
+
+
+def test_a_tool_loop_never_means_silence(factory, rules):
+    """Review P5: after the round limit the retailer heard nothing."""
+
+    class Looping(ScriptedLLM):
+        def complete(self, messages, tools):
+            super().complete(messages, tools)
+            return call(("check_item", {"sku_id": "P001"}))
+
+    c = start(factory, rules, Looping())
+    c.state.stage, c.state.identity_confirmed = "ORDER", True
+    out = c.handle("Parachute का रेट?")
+    assert [s.source for s in out] == ["template"] and "फिर" in out[0].text
+
+
+def test_blank_turns_are_ignored(factory, rules):
+    """Review P7."""
+    llm = ScriptedLLM(*IDENTITY)
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    seen = len(llm.seen)
+    assert c.handle("   ") == [] and len(llm.seen) == seen and len(c.state.user_turns) == 1

@@ -124,3 +124,53 @@ def test_all_three_must_agree():
     assert not v.ok and v.failed() == ["meaning"]
     v = judge_reply(reply="हाँ, 20 कर दीजिए", judge=FixedJudge("CONFIRM"), **kw)
     assert not v.ok and v.failed() == ["content"]
+
+
+# --------------------------------------------------------------------------- Phase 4 review regressions
+
+
+class _Says:
+    def __init__(self, text=None, error=None):
+        self.text, self.error = text, error
+
+    def complete(self, messages, tools):
+        from salesagent.agent.llm import LLMResponse
+        if self.error:
+            raise self.error
+        return LLMResponse(text=self.text)
+
+
+@pytest.mark.parametrize("output, verdict", [
+    ("CONFIRM", "CONFIRM"), (" confirm. ", "CONFIRM"), ("CHANGE", "CHANGE"),
+    ("Not CONFIRM. This is a CHANGE.", "UNCLEAR"),  # was read as CONFIRM
+    ("UNCONFIRMED", "UNCLEAR"),                     # was read as CONFIRM
+    ("CHANGE (they did not confirm)", "UNCLEAR"),   # was read as CONFIRM
+    ("", "UNCLEAR"),
+])
+def test_meaning_check_fails_closed(output, verdict):
+    """Review P1: anything but exactly one verdict word is UNCLEAR, never a yes."""
+    from salesagent.agent.confirmation import LLMMeaningJudge
+    assert LLMMeaningJudge(_Says(output)).classify("Place it?", "reply") == verdict
+
+
+def test_meaning_check_error_is_not_a_yes():
+    from salesagent.agent.confirmation import LLMMeaningJudge
+    assert LLMMeaningJudge(_Says(error=TimeoutError("network"))).classify("Place it?", "haan") == "UNCLEAR"
+
+
+@pytest.mark.parametrize("reply, session, ok", [
+    ("yes yes, नहीं रुको", "en-IN", False),   # a Hindi "no, wait" in an English session (was accepted)
+    ("हाँ, వద్దు", "hi-IN", False),           # a Telugu "don't" in a Hindi session (was accepted)
+    ("हाँ, कर दीजिए", "en-IN", True),         # a Hindi yes in an English session (was refused)
+    ("అవును, place it", "hi-IN", True),
+])
+def test_confirmation_words_across_languages(reply, session, ok):
+    """Review P2: retailers switch languages mid-sentence."""
+    assert words_check(reply, session)[0] is ok
+
+
+def test_decimals_are_kept():
+    """Review P6: '2.5' was read as 2 and passed the content check against an order of 2."""
+    assert numbers_in("2.5 kg") == [2.5]
+    assert not content_check("हाँ, 2.5 कर दो", {2})[0]
+    assert numbers_in("कुल ₹1,408.00") == [1408]

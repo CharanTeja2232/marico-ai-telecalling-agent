@@ -9,6 +9,7 @@ exception. Rules that protect money read the system's own transcript of the reta
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
@@ -32,6 +33,7 @@ from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES
 from salesagent.recommend.rules import History, suggest_quantity
 
+log = logging.getLogger(__name__)
 _SKUS = [f"P{n:03d}" for n in range(1, 21)]
 OUTCOMES = ["ORDER_PLACED", "DECLINED", "CALLBACK_SCHEDULED", "ESCALATED", "WRONG_PARTY", "DO_NOT_CALL", "DROPPED"]
 
@@ -132,6 +134,12 @@ class ToolExecutor:
             return e.to_result(), effects
         except TypeError as e:
             return DomainError("BAD_ARGUMENTS", str(e)).to_result(), effects
+        except Exception as e:  # noqa: BLE001
+            # Contained, logged and reported to the LLM; never a crashed turn (dead air on a call,
+            # review P3). The transaction above has rolled back, so nothing half-done is kept.
+            log.exception("tool %s failed with %r", name, args)
+            return DomainError("INTERNAL_ERROR", f"{name} failed ({type(e).__name__}). Apologise briefly and "
+                                                 "continue; do not claim it succeeded.").to_result(), effects
 
     # ------------------------------------------------------------------ identity
 
@@ -217,6 +225,8 @@ class ToolExecutor:
                           f"for {product.product_name} {product.pack_size_label} again, then call set_cart_item again.")
 
     def _check_item(self, s, effects, sku_id: str, reported_shelf_stock: int | None = None):
+        if reported_shelf_stock is not None and (not isinstance(reported_shelf_stock, int) or reported_shelf_stock < 0):
+            raise DomainError("BAD_ARGUMENTS", "reported_shelf_stock must be a whole number, 0 or more.")
         p = get_product(s, sku_id)
         units = inventory.available(s, self.distributor_id, sku_id)
         out = {"ok": True, "sku_id": sku_id, "name": p.product_name, "pack": p.pack_size_label,
@@ -292,9 +302,14 @@ class ToolExecutor:
         cb = cases.schedule_callback(s, session_id=self.session_id, retailer_id=self.retailer_id, due_at=when,
                                      reason=reason, assignee=assignee, now=self.clock(), rules=self.rules)
         self.state.flags["callback"] = True
-        if self.state.stage != "CONFIRM":
+        result = {"ok": True, "callback_id": cb.id, "due_at": cb.due_at.astimezone(IST).isoformat()}
+        if self.state.cart.lines:
+            # An order is in progress: finish it (read back, confirm) before closing. Moving to
+            # CLOSE here stranded the items with no way to read them back (review P4).
+            result["note"] = "Callback booked. Finish the current order first: read it back and get a yes."
+        elif self.state.stage != "CONFIRM":
             self.state.stage = "CLOSE"
-        return {"ok": True, "callback_id": cb.id, "due_at": cb.due_at.astimezone(IST).isoformat()}
+        return result
 
     def _log_case(self, s, effects, type: str, summary: str, sku_ids: list[str] | None = None):
         case = cases.log_case(s, session_id=self.session_id, retailer_id=self.retailer_id, case_type=type,

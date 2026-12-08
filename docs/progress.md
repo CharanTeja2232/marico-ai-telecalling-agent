@@ -165,6 +165,24 @@ Last updated: 2026-12-08
     - L3 (one tool call per product) and L9 (case wording) are prompt rules; Phase 5 measures them.
   - Known behaviour to measure in Phase 5: the agent sometimes re-suggests an item the retailer ignored, despite the prompt rule. The consent guard has not yet been triggered by the real model; it is proven by deterministic tests.
   - **Suite: 181 passing**; lint clean.
+- **Phase 4 review** (2026-12-08): 7 bugs, each reproduced before fixing, plus an 8th found while verifying the fixes.
+  - **High:**
+    - P1: the meaning check searched the model's text for a verdict, so "Not CONFIRM. This is a CHANGE." counted as CONFIRM. It now requires exactly one verdict word and fails closed; a classifier error is UNCLEAR.
+    - P2: confirmation words came from the session language plus English only, so "yes yes, नहीं रुको" passed in an English session. All configured languages now count, and a negation in any of them blocks.
+    - P3: a non-domain error inside a tool crashed the turn (dead air, state unsaved). It is now `INTERNAL_ERROR`, logged, and the turn completes.
+  - **Medium:**
+    - P4: booking a callback mid-order moved the call to CLOSE and stranded the order. Now CLOSE happens only with an empty cart.
+    - P5: a tool-call loop ended in silence. A fallback line ("could you say that again?") is now said in the session language.
+  - **Low:**
+    - P6: "2.5" was truncated to 2 and passed the number check. Decimals are now kept.
+    - P7: blank turns called the LLM. They are now ignored.
+  - **Found while verifying (P8):** a real-LLM run sent the pack size as the unit (`unit: "500 ml"` for "3 pieces of Parachute 500 ml") and the line was refused. The pack size in the unit field now means units; other measures still ask.
+  - Evidence:
+    - Against the old code, the 13 new bug cases fail and the 5 control cases pass.
+    - The independent repro script went from 12 BUG lines to all ok.
+    - Real Sarvam LLM: Hindi ₹3,632 and English ₹2,168, twice each after the fixes.
+  - Limitation noted: a *scripted* retailer can't object to a wrong read-back (it confirmed an incomplete order in the P8 run). The Phase 5 LLM-played retailer will react to what it hears.
+  - **Suite: 203 passing.**
 
 ## In progress
 

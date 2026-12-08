@@ -47,16 +47,18 @@ def tokens(text: str) -> list[str]:
     return [t.lower() for t in _TOKEN.findall(text or "")]
 
 
-def numbers_in(text: str) -> list[int]:
-    """Quantities mentioned, in order. "twenty five" -> 25; "1,408" -> 1408."""
+def numbers_in(text: str) -> list[int | float]:
+    """Quantities mentioned, in order. "twenty five" -> 25; "1,408" -> 1408; "2.5" -> 2.5 (decimals are
+    kept: truncating them let "2.5" pass as 2, review P6)."""
     toks = tokens(text)
-    found: list[int] = []
+    found: list[int | float] = []
     i = 0
     while i < len(toks):
         t = toks[i]
         nxt = toks[i + 1] if i + 1 < len(toks) else ""
         if re.fullmatch(r"\d+(?:,\d+)*(?:\.\d+)?", t):
-            found.append(int(float(t.replace(",", ""))))
+            value = float(t.replace(",", ""))
+            found.append(int(value) if value.is_integer() else value)
         elif t in _EN_TENS and nxt in WORDS and 0 < WORDS[nxt] < 10:
             found.append(_EN_TENS[t] + WORDS[nxt])
             i += 1

@@ -30,12 +30,18 @@ def _has_any(text: str, words: list[str]) -> str | None:
                                                rf"(?![\wऀ-ॿఀ-౿])", lowered)), None)
 
 
+def _all_words(key: str) -> list[str]:
+    return [w for cfg in templates.languages().values() for w in cfg[key]]
+
+
 def words_check(reply: str, language: str) -> tuple[bool, str]:
-    cfg, en = templates.lang(language), templates.lang("en-IN")
-    negation = _has_any(reply, cfg["negate"] + en["negate"])
+    """Words from *every* configured language count, not just the session's: retailers switch
+    mid-sentence, and "yes yes, नहीं रुको" passed in an English session (review P2). A negation
+    in any language blocks; a yes in any language counts. `language` is kept for callers."""
+    negation = _has_any(reply, _all_words("negate"))
     if negation:
         return False, f"negation or change marker '{negation}'"
-    affirm = _has_any(reply, cfg["affirm"] + en["affirm"])
+    affirm = _has_any(reply, _all_words("affirm"))
     return (True, f"affirmative '{affirm}'") if affirm else (False, "no affirmative word")
 
 
@@ -62,9 +68,15 @@ class LLMMeaningJudge:
         self._llm = llm
 
     def classify(self, question: str, reply: str) -> str:
-        out = self._llm.complete([{"role": "user", "content": self.PROMPT.format(question=question, reply=reply)}],
-                                 tools=None).text.upper()
-        return next((v for v in VERDICTS if v in out), "UNCLEAR")
+        """Fails closed: anything but exactly one verdict word is UNCLEAR. Searching the text for a
+        verdict read "Not CONFIRM. This is a CHANGE." as CONFIRM (review P1)."""
+        try:
+            out = self._llm.complete([{"role": "user", "content": self.PROMPT.format(question=question, reply=reply)}],
+                                     tools=None).text
+        except Exception:  # noqa: BLE001  a failed check must never count as a yes
+            return "UNCLEAR"
+        word = re.sub(r"[^A-Z]", "", out.upper())
+        return word if word in VERDICTS else "UNCLEAR"
 
 
 @dataclass

@@ -84,6 +84,19 @@ def test_unit_spelling_variants_are_the_same_unit(unit):
     check_unit(product(unit="5-litre pack", name="Saffola Gold", pack="5 litre"), unit)
 
 
+@pytest.mark.parametrize("unit", ["500 ml", "500ml", "500 ML"])
+def test_pack_size_in_the_unit_field_means_units(unit):
+    """A real-LLM run sent unit='500 ml' for '3 pieces of Parachute 500 ml' and the line was refused."""
+    check_unit(product(), unit)
+
+
+def test_pack_size_is_not_a_back_door_for_other_measures():
+    gold_5l = product(unit="5-litre pack", name="Saffola Gold", pack="5 litre")
+    check_unit(gold_5l, "5 litre")  # "2 of the 5 litre" = 2 packs
+    assert code(lambda: check_unit(gold_5l, "litre")) == "UNIT_MISMATCH"  # "10 litre": ask, don't divide
+    assert code(lambda: check_unit(product(), "200 ml")) == "UNIT_MISMATCH"  # a different pack size
+
+
 def test_measure_words_only_where_they_map_one_to_one():
     check_unit(product(unit="1-litre pack", name="Saffola Gold", pack="1 litre"), "litre")  # 10 L = 10 packs
     gold_5l = product(unit="5-litre pack", name="Saffola Gold", pack="5 litre")

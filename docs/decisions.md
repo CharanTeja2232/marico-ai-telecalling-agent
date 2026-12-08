@@ -136,6 +136,7 @@ Each record states the context, the alternatives considered, the decision, why, 
     - reconfirmation clears only when the retailer restates the number;
     - confirmation commits only after the retailer's reply.
   - Phase 4 built all three checks (`agent/confirmation.py`; meaning = a tool-less, history-less LLM call). Deterministic tests show an order is refused when any one check disagrees, including "हाँ लेकिन 20 कर दो".
+  - Phase 4 review: the meaning classifier must **fail closed**. It accepts exactly one verdict word, so anything else (or an error) is UNCLEAR; reading "Not CONFIRM" as CONFIRM was a real bug. The words check uses every configured language's lists, because retailers switch mid-sentence.
   - Phase 4 extended the principle to *which items* are ordered. In a real-LLM run the model added an item the retailer never asked for ("Parachute 500 ml के 2 पीस भी" after an Oats suggestion → Parachute **and** Oats). `set_cart_item` now requires the retailer's own words to name the product, or to say yes to the agent's suggestion of it (`ITEM_NOT_REQUESTED`).
 
 ## ADR-007: Session-level language policy; Hindi, English, Telugu
