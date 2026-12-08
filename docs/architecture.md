@@ -4,7 +4,10 @@ How the system fits together and how a call flows through it. Schema, tool contr
 
 **Build status** (updated with [progress.md](progress.md)):
 
-- **Built:** the Phase 0 spike (`spikes/phase0/`); Phase 1's Postgres schema, workbook ingestion and data-quality report (`src/salesagent/config.py`, `src/salesagent/db/`).
+- **Built:**
+  - the Phase 0 spike (`spikes/phase0/`)
+  - Phase 1's Postgres schema, workbook ingestion and data-quality report (`src/salesagent/config.py`, `src/salesagent/db/`)
+  - Phase 2's domain services (`src/salesagent/domain/`) and the mock OMS (`src/salesagent/api/oms_mock.py`)
 - **Designed, not built:** everything else below.
 
 ## 1. Components

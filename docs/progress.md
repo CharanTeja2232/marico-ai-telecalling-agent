@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 1 complete. Phase 2, domain services, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-2-domain-services).
+**Phase 2 complete. Phase 3, recommendations, briefs and scheduler, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-3-recommendations-briefs-scheduler).
 
 ## Done
 
@@ -52,13 +52,35 @@ Last updated: 2026-12-08
     - parsing unit tests ✓
     - extra: the load is all-or-nothing ✓, and thresholds come from config ✓
 
+- **Phase 2: domain services** (2026-12-08):
+  - `src/salesagent/domain/`: errors, clock, catalog, inventory, cart, orders, sessions, cases, oms. `src/salesagent/api/oms_mock.py` is a FastAPI mock OMS that requires an Idempotency-Key and de-duplicates.
+  - Key mechanisms:
+    - Order commit is one transaction: an advisory lock on the idempotency key; return the existing order on a retry; price re-check; order row inserted as the outbox; stock rows locked in SKU order and decremented, with movements.
+    - Session state uses optimistic `state_version`, with one reload-and-retry.
+    - The outbox worker uses `FOR UPDATE SKIP LOCKED`, the idempotency key and configured backoff, and opens a case on failure.
+    - Partial unique indexes allow one pending callback per call and one pending suppression per contact.
+  - Rule refinement found by a test: count words fit any pack; measure words only where 1:1 (build-plan §6).
+  - Tests: **78 passing**, stable over 3 runs; lint clean. Every Phase 2 acceptance check has a test:
+    - stock limit, box units, billing price, version bump
+    - one order per cart version, sequential and with 4 concurrent threads
+    - last-units race: exactly one wins
+    - concurrent session writes: no lost write
+    - DNC and suppression block calls
+    - OMS fail ×2 → submitted once; 4xx → failed + case; exhausted → failed + case
+    - MOQ and fractional quantities refused
+  - Also covered:
+    - Phase 0 L1 (`end_session` refuses ORDER_PLACED without an order) and L6 (one callback per call)
+    - a price changed after the read-back is refused
+    - a lost OMS response doesn't create a duplicate
+    - two outbox workers never double-send
+
 ## In progress
 
 - Nothing.
 
 ## Not started
 
-- Phase 2: domain services (catalog, inventory, cart, orders with outbox, cases, callbacks, DNC and suppressions, mock OMS).
+- Phase 3: recommendations, call briefs, scheduler.
 
 ## Blockers
 
@@ -76,4 +98,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. Phase 2, domain services, with deterministic tests per the build plan. It also covers the Phase 0 items L1 (outcome mismatch) and L6 (callback upsert).
+1. Phase 3: recommendation rules (including the edge cases in plan §9: zero averages, MOQ rounding, reported shelf stock), call briefs, and a scheduler with eligibility (DNC, suppression, calling window, language).

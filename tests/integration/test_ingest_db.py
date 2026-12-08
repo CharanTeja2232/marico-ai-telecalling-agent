@@ -17,12 +17,6 @@ EXPECTED = {"distributors": 10, "retailers": 100, "retailer_preferences": 100, "
             "purchase_history": 1000, "distributor_inventory": 200, "call_scenarios": 19}
 
 
-@pytest.fixture
-def db(test_engine, rows):
-    reseed(test_engine, rows)
-    return test_engine
-
-
 def test_counts(db):
     with Session(db) as s:
         got = {t.__tablename__: s.scalar(select(func.count()).select_from(t)) for t in m.REFERENCE_TABLES}

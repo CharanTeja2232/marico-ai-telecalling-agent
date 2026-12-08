@@ -19,6 +19,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -26,6 +27,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -207,6 +209,7 @@ class Order(Base):
     oms_attempts: Mapped[int] = mapped_column(Integer, default=0)
     oms_next_retry_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     oms_last_error: Mapped[str | None] = mapped_column(Text)
+    oms_reference: Mapped[str | None] = mapped_column(Text)  # the OMS's id once accepted
 
     __table_args__ = (
         CheckConstraint("order_value_inr > 0", name="ck_order_value"),
@@ -254,7 +257,12 @@ class Callback(Base):
     assignee: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="PENDING")
 
-    __table_args__ = (CheckConstraint("assignee IN ('ai', 'human')", name="ck_callback_assignee"),)
+    __table_args__ = (
+        CheckConstraint("assignee IN ('ai', 'human')", name="ck_callback_assignee"),
+        # One pending callback per call (Phase 0 L6); enforced even under concurrent requests.
+        Index("uq_callback_pending_per_session", "session_id", unique=True,
+              postgresql_where=text("status = 'PENDING'")),
+    )
 
 
 class Case(Base):
@@ -291,4 +299,6 @@ class ContactSuppression(Base):
 
     __table_args__ = (
         CheckConstraint("status IN ('pending_review', 'confirmed_dnc', 'released')", name="ck_suppression_status"),
+        Index("uq_suppression_pending_per_contact", "contact_id", unique=True,
+              postgresql_where=text("status = 'pending_review'")),
     )

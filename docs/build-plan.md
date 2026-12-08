@@ -48,11 +48,15 @@ mereko/
 │   │   ├── session.py           engine and session factory
 │   │   └── ingest.py            workbook → tables, plus data-quality report
 │   ├── domain/                  deterministic business services, no LLM
-│   │   ├── catalog.py           products, selling units, pack parsing
-│   │   ├── inventory.py         live stock reads, commit-time decrement
-│   │   ├── cart.py              cart model, versioning, line validation
+│   │   ├── errors.py            DomainError(code, message, hints)
+│   │   ├── clock.py             business time on AS_OF_DATE, calling hours
+│   │   ├── catalog.py           products, selling units, substitutes
+│   │   ├── inventory.py         live stock reads, locked commit-time decrement
+│   │   ├── cart.py              cart model, versioning, line validation, quote
 │   │   ├── orders.py            commit transaction, idempotency, OMS payload
-│   │   └── cases.py             callbacks, complaints, escalations, insights, DNC
+│   │   ├── sessions.py          eligibility, versioned state, end-of-call outcome check
+│   │   ├── cases.py             callbacks, complaints, escalations, insights, DNC, suppressions
+│   │   └── oms.py               outbox worker, OMS client
 │   ├── recommend/
 │   │   ├── rules.py             due items, quantities, cross-sell, substitutes
 │   │   ├── brief.py             call brief builder
@@ -204,6 +208,7 @@ Notes:
 - There are no tools for retailer profile, purchase history, recommendations or cart lookup. Those come from the brief and the injected cart snapshot.
 - Colloquial counts (darjan = 12, aadha darjan = 6) are listed in the prompt glossary; the LLM converts them and `raw_phrase` keeps the original words for audit. Box, peti, carton and case have no conversion in the data, so they are always rejected and the agent asks.
 - The unit check also reads the retailer's own last turn from the system transcript, not just the `unit` argument. In Phase 0 the model sent `unit="piece"` for "2 बॉक्स" in 9 of 9 runs.
+- Count words (piece, bottle, packet, पीस, పీసులు…) are accepted for any pack, because "Saffola Gold के 10 पीस" means 10 packs. Measure words are accepted only where they map 1:1: litres for the 1-litre pack. "10 litre" of the 5-litre pack returns `UNIT_MISMATCH`, so the agent asks instead of dividing (Phase 2).
 - The spoken output passes through a filter that strips SKU codes before text-to-speech, as a second line of defence.
 - `NEEDS_RECONFIRM` fires when the quantity is above `reconfirm_multiplier × avg_monthly_qty`. This catches speech recognition errors such as "pandrah" (15) heard as "pachaas" (50). There is no LLM-supplied "reconfirmed" flag; §7b describes how the retailer's own words clear it.
 - Tool calls within one session run one at a time (§9a); parallel tool execution is turned off in the voice bridge.
