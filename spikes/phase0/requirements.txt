@@ -1,0 +1,4 @@
+pipecat-ai[sarvam,webrtc,silero,runner]==1.18.0
+python-dotenv
+pandas
+openpyxl
