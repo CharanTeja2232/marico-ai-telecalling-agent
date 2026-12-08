@@ -1,0 +1,18 @@
+Metadata-Version: 2.4
+Name: salesagent
+Version: 0.1.0
+Summary: AI voice sales agent for General Trade retailers (Marico build challenge prototype)
+Requires-Python: <3.13,>=3.12
+Requires-Dist: sqlalchemy<3,>=2.0
+Requires-Dist: psycopg[binary]<4,>=3.2
+Requires-Dist: pydantic<3,>=2.7
+Requires-Dist: pydantic-settings<3,>=2.3
+Requires-Dist: pyyaml>=6
+Requires-Dist: pandas>=2.2
+Requires-Dist: openpyxl>=3.1
+Requires-Dist: python-dotenv>=1.0
+Provides-Extra: voice
+Requires-Dist: pipecat-ai[runner,sarvam,silero,webrtc]==1.18.0; extra == "voice"
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Requires-Dist: ruff>=0.6; extra == "dev"

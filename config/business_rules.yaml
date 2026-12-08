@@ -1,0 +1,39 @@
+# Business thresholds (build-plan §9). Code reads these; never hard-code them.
+as_of_date: 2026-11-20          # the workbook's data is anchored here (ADR-008)
+rules_version: v1
+
+due:
+  cover_ratio: 1.0              # due when days_since_last_order >= cover_ratio x days_of_cover
+  max_items_pitched: 3          # top due SKUs by value raised proactively
+
+quantity:
+  cap_multiplier: 1.5           # suggested qty <= cap_multiplier x max(last_qty, prev_qty)
+  reconfirm_multiplier: 3.0     # ordered qty above this x avg_monthly_qty needs re-confirmation
+  reconfirm_default_qty: 24     # for SKUs the retailer has never bought
+
+cross_sell:
+  max_per_call: 1
+  only_after_core_order: true
+  skip_when: [busy, complaint_raised, order_declined]
+
+upsell:
+  trade_up_min_monthly_qty: 10  # Parachute 200 ml -> 500 ml only above this monthly volume
+
+substitutes:
+  order: [same_product_other_pack, same_category_marico]
+
+stock_status:                   # how units map to the workbook's Stock_Status labels
+  low_stock_max_units: 15       # 1..15 = Low stock; 0 = Out of stock; above = Available
+
+conversation:
+  max_clarify_attempts: 2
+  language_switch_turns: 2
+  language_vote_min_words: 3    # shorter utterances don't count towards a language switch (ADR-007)
+
+calling:
+  allowed_hours: ["09:00", "20:00"]
+  max_attempts_per_day: 2
+
+oms:
+  retry_backoff_seconds: [30, 120, 600, 1800, 7200]
+  max_attempts: 6

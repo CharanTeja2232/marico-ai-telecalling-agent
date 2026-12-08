@@ -37,6 +37,7 @@ Prototype AI voice agent that phones General Trade retailers, recommends Marico 
 ## Working conventions
 
 - Python 3.12 in `.venv`. Run tools as `.venv/bin/python …` from the repository root.
+- Postgres runs through Colima: `colima start`, then `docker compose up -d` (port 5433; tests use `salesagent_test`). Tests: `.venv/bin/python -m pytest`. Lint: `.venv/bin/ruff check src tests`.
 - The data's reference date is `AS_OF_DATE = 2026-11-20`; never use the real current date for business logic.
 - Business thresholds belong in config, not code.
 - Pipecat (1.18.0) and Sarvam APIs change often. Check the installed source before relying on a parameter; service options go in `settings=` (constructor arguments are deprecated or ignored).

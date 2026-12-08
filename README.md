@@ -27,14 +27,14 @@ Python 3.12, Pipecat (voice pipeline), Sarvam (Saaras speech-to-text, Bulbul tex
 
 ## Setup
 
-Requirements: macOS or Linux, Python 3.12, a Sarvam API key. Docker is needed from Phase 1 onward (Postgres).
+Requirements: macOS or Linux, Python 3.12, a Sarvam API key, and a Docker runtime. On macOS, Colima works: `brew install colima docker docker-compose`, then `colima start`.
 
 ```bash
 python3.12 -m venv .venv
 ```
 
 ```bash
-.venv/bin/pip install -r spikes/phase0/requirements.txt
+.venv/bin/pip install -e ".[dev,voice]"
 ```
 
 ```bash
@@ -42,6 +42,24 @@ cp .env.example .env
 ```
 
 Then open `.env` and set `SARVAM_API_KEY`. Never commit `.env`.
+
+Start Postgres (port 5433; creates `salesagent` and `salesagent_test`):
+
+```bash
+docker compose up -d
+```
+
+Load the workbook and regenerate the data-quality report:
+
+```bash
+.venv/bin/python -m salesagent.db.ingest --reseed --report docs/data-quality.md
+```
+
+Run the tests. The database tests fail rather than skip if Postgres is not running:
+
+```bash
+.venv/bin/python -m pytest
+```
 
 ## Phase 0 spike
 
@@ -75,8 +93,12 @@ Latency summary from the live sessions:
 
 ```text
 CLAUDE.md            working instructions for Claude Code
-docs/                plan, decisions, architecture, progress, spike and eval reports
+src/salesagent/      application code (Phase 1 so far: config, db models, ingestion, data quality)
+config/              business_rules.yaml (thresholds), db-init/ (test database)
+tests/               unit/ (no database) and integration/ (Postgres)
+docs/                plan, decisions, architecture, progress, data quality, spike and eval reports
 spikes/phase0/       Phase 0 throwaway code; outputs in spikes/phase0/out/ (git-ignored)
+docker-compose.yml   local Postgres
 .env.example         settings template
 ```
 

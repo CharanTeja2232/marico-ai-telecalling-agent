@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
+
+from salesagent.config import business_rules, settings
+from salesagent.db.ingest import read_workbook, to_rows
+
+
+@pytest.fixture(scope="session")
+def sheets():
+    return read_workbook(settings().resolved_workbook_path())
+
+
+@pytest.fixture(scope="session")
+def rows(sheets):
+    return to_rows(sheets)
+
+
+@pytest.fixture(scope="session")
+def rules():
+    return business_rules()
+
+
+@pytest.fixture(scope="session")
+def test_engine():
+    """The separate salesagent_test database. Fails loudly (not skips) if Postgres is down,
+    so a missing database can never look like a passing suite."""
+    engine = create_engine(settings().test_database_url, pool_pre_ping=True)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except OperationalError as e:
+        pytest.fail(f"Test database unreachable ({settings().test_database_url}). Run: docker compose up -d\n{e}")
+    yield engine
+    engine.dispose()

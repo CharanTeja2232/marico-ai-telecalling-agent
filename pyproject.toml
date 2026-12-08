@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "salesagent"
+version = "0.1.0"
+description = "AI voice sales agent for General Trade retailers (Marico build challenge prototype)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "sqlalchemy>=2.0,<3",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.3,<3",
+    "pyyaml>=6",
+    "pandas>=2.2",
+    "openpyxl>=3.1",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+voice = ["pipecat-ai[sarvam,webrtc,silero,runner]==1.18.0"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["db: needs the Postgres from docker compose (docker compose up -d)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["spikes"]
+
+[tool.ruff.lint]
+# Explicit, so results don't depend on a user-level ruff config.
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E731"]  # small lambdas as named predicates are fine in tests

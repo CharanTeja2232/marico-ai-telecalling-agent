@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 0 complete (GO). Phase 1, data foundation, is next** and needs Docker. Acceptance criteria: [build-plan §11](build-plan.md#phase-1-data-foundation).
+**Phase 1 complete. Phase 2, domain services, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-2-domain-services).
 
 ## Done
 
@@ -37,19 +37,32 @@ Last updated: 2026-12-08
     - no filler at call close
     - latency-probe double count fixed
 
+- **Phase 1: data foundation** (2026-12-08):
+  - Environment: Colima 0.10.3 (Docker 29.5) via Homebrew. Postgres 17 in `docker-compose.yml` on host port 5433, with a separate `salesagent_test` database for tests.
+  - `pyproject.toml` (package `salesagent`, extras `dev` and `voice`); `config.py`: `.env` settings plus `config/business_rules.yaml` validated as a Pydantic model.
+  - `db/models.py`: the full §3 schema, both reference and application tables. Money is `NUMERIC(12,2)` / `Decimal`. Database constraints cover non-negative stock, prices, MOQ, unique contact, one history row per retailer and SKU, unique order idempotency key, line value = quantity × price, and status enums.
+  - `db/ingest.py`: workbook schema check, then one-transaction load. It refuses if call data exists; `--reseed` resets a dev database.
+  - `db/quality.py`: 13 findings recomputed from the data each run, written to [data-quality.md](data-quality.md). They match the manual analysis from day one.
+  - Tests: **32 passing** (23 unit, 9 against Postgres). Database tests fail, not skip, when Postgres is down. `ruff` is clean with project-pinned rules.
+  - Acceptance:
+    - counts 100 / 20 / 1,000 / 200 / 100 / 19 ✓
+    - foreign keys and unique constraints hold ✓
+    - reseed restores the snapshot ✓
+    - quality report lists the known quirks ✓
+    - parsing unit tests ✓
+    - extra: the load is all-or-nothing ✓, and thresholds come from config ✓
+
 ## In progress
 
 - Nothing.
 
 ## Not started
 
-- Phase 1.
+- Phase 2: domain services (catalog, inventory, cart, orders with outbox, cases, callbacks, DNC and suppressions, mock OMS).
 
 ## Blockers
 
-| Blocker | Needed for | Owner |
-|---|---|---|
-| Docker not installed | Phase 1 (Postgres) | User |
+None. After a reboot: `colima start`, then `docker compose up -d`.
 
 ## Repository
 
@@ -63,8 +76,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. User: install Docker (Docker Desktop, or another runtime).
-2. Phase 1:
-   - `pyproject.toml`, config loader, SQLAlchemy models, Postgres in Docker Compose.
-   - Workbook ingestion with a data-quality report; reseed command.
-   - Acceptance checks per the build plan.
+1. Phase 2, domain services, with deterministic tests per the build plan. It also covers the Phase 0 items L1 (outcome mismatch) and L6 (callback upsert).

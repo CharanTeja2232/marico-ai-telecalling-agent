@@ -2,7 +2,10 @@
 
 How the system fits together and how a call flows through it. Schema, tool contracts and business rules are in [build-plan.md](build-plan.md); the reasons for each choice are in [decisions.md](decisions.md).
 
-**Build status** (updated with [progress.md](progress.md)): only the Phase 0 spike exists (`spikes/phase0/`). Everything else below is designed, not built.
+**Build status** (updated with [progress.md](progress.md)):
+
+- **Built:** the Phase 0 spike (`spikes/phase0/`); Phase 1's Postgres schema, workbook ingestion and data-quality report (`src/salesagent/config.py`, `src/salesagent/db/`).
+- **Designed, not built:** everything else below.
 
 ## 1. Components
 
