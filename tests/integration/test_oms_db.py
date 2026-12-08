@@ -15,19 +15,20 @@ from salesagent.domain import cart as carts
 from salesagent.domain import orders, sessions
 from salesagent.domain.cart import Cart
 from salesagent.domain.oms import HttpOmsClient, OmsResult, process_outbox
+from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
 
 
 def place_order(factory, rules, retailer="R022", sku="P001", qty=2):
     with factory.begin() as s:
-        call = sessions.start_session(s, retailer, mode="text", language="hi-IN")
+        call = sessions.start_session(s, retailer, mode="text", language="hi-IN", now=NOW)
         dist = s.get(m.Retailer, retailer).distributor_id
         cart = Cart()
         carts.set_item(s, cart, distributor_id=dist, sku_id=sku, quantity=qty, unit_said="पीस")
         quote = carts.quote(s, cart, dist)
         return orders.commit_order(s, session_id=call.session_id, cart=cart, agreed_prices=quote.prices,
-                                   confirmation_text="हाँ", language="hi-IN", rules=rules).order_id
+                                   confirmation_text="हाँ", language="hi-IN", rules=rules, now=NOW).order_id
 
 
 def get(factory, order_id):

@@ -156,10 +156,116 @@ def test_callbacks_take_their_agreed_time_and_people_get_theirs(factory, rules, 
 def test_suppressed_contact_is_skipped(factory, rules, now):
     from salesagent.domain import sessions
     with factory.begin() as s:
-        sid = sessions.start_session(s, "R022", mode="text", language="hi-IN").session_id
+        sid = sessions.start_session(s, "R022", mode="text", language="hi-IN", now=now).session_id
         cases.request_do_not_call(s, session_id=sid, retailer_id="R022", reason="wrong number?",
                                   identity_confirmed=False, now=now)
     with factory() as s:
         plan = plan_day(s, rules)
     assert "R022" not in {c.retailer_id for c in plan.calls}
     assert {"retailer_id": "R022", "reasons": ["CONTACT_SUPPRESSED"]} in plan.skipped
+
+
+# =========================================================================== Phase 3 review regressions
+
+BASE = {"ml": 1, "l": 1000, "g": 1, "kg": 1000}
+
+
+def test_no_real_brief_trades_down(factory, rules):
+    """Review T1: 18 of 100 real briefs offered a smaller pack as a 'trade-up'."""
+    with factory() as s:
+        size = {p.sku_id: p.pack_qty * BASE[p.pack_uom] for p in s.scalars(select(m.Product))}
+        briefs = build_all(s, rules)
+    trades = [b["trade_up"] for b in briefs if b["trade_up"]]
+    assert trades and all(size[t["sku_id"]] > size[t["from_sku"]] for t in trades)
+
+
+def order_today(factory, rules, now, retailer, items):
+    from salesagent.domain import cart as carts
+    from salesagent.domain import orders, sessions
+    from salesagent.domain.cart import Cart
+    with factory.begin() as s:
+        sid = sessions.start_session(s, retailer, mode="text", language="hi-IN", now=now).session_id
+        dist = s.get(m.Retailer, retailer).distributor_id
+        cart = Cart()
+        for sku, qty in items.items():
+            carts.set_item(s, cart, distributor_id=dist, sku_id=sku, quantity=qty, unit_said="पीस")
+        quote = carts.quote(s, cart, dist)
+        orders.commit_order(s, session_id=sid, cart=cart, agreed_prices=quote.prices, confirmation_text="हाँ",
+                            language="hi-IN", rules=rules, now=now)
+        sessions.end_session(s, sid, "ORDER_PLACED", now)
+    return sid
+
+
+def test_what_was_just_ordered_is_no_longer_pitched(factory, rules, now):
+    """Review T2: orders taken by the agent feed back into the brief."""
+    order_today(factory, rules, now, "R022", {"P007": 6, "P010": 6, "P020": 7})
+    b = brief(factory, "R022", rules)
+    pitched = {p["sku_id"] for p in b["pitch"] + b["also_due"]}
+    assert not pitched & {"P007", "P010", "P020"}
+    assert {(p["sku_id"], p["quantity"]) for p in b["placed_through_agent"]} == {("P007", 6), ("P010", 6),
+                                                                                  ("P020", 7)}
+
+
+def test_retailer_who_ordered_today_is_not_called_again(factory, rules, now):
+    """Review T2."""
+    order_today(factory, rules, now, "R022", {"P001": 1})
+    with factory() as s:
+        plan = plan_day(s, rules)
+    assert "R022" not in {c.retailer_id for c in plan.calls}
+    assert {"retailer_id": "R022", "reasons": ["ORDERED_TODAY"]} in plan.skipped
+
+
+def test_attempt_cap_and_callbacks(factory, rules, now):
+    """Review T3: max_attempts_per_day is honoured; a callback the retailer asked for is not capped."""
+    from salesagent.domain import sessions
+    for retailer in ("R023", "R024"):
+        with factory.begin() as s:
+            for _ in range(rules.calling.max_attempts_per_day):
+                sid = sessions.start_session(s, retailer, mode="text", language="hi-IN", now=now).session_id
+                sessions.end_session(s, sid, "DECLINED", now)
+    with factory.begin() as s:
+        cases.schedule_callback(s, session_id=None, retailer_id="R024", due_at=now.replace(hour=18),
+                                reason="call me at 6", assignee="ai", now=now, rules=rules)
+    with factory() as s:
+        plan = plan_day(s, rules)
+    called = {c.retailer_id: c.kind for c in plan.calls}
+    assert "R023" not in called and {"retailer_id": "R023", "reasons": ["MAX_ATTEMPTS_REACHED"]} in plan.skipped
+    assert called["R024"] == "callback"
+
+
+def test_do_not_call_cancels_callbacks_and_leaves_every_queue(factory, rules, now):
+    """Review T4: 'I want the rep' then 'stop calling me'."""
+    from salesagent.domain import sessions
+    with factory.begin() as s:
+        sid = sessions.start_session(s, "R022", mode="text", language="hi-IN", now=now).session_id
+        cases.log_case(s, session_id=sid, retailer_id="R022", case_type="human_request", summary="wants rep",
+                       now=now, rules=rules)
+        cases.request_do_not_call(s, session_id=sid, retailer_id="R022", reason="stop calling",
+                                  identity_confirmed=True, now=now)
+    with factory() as s:
+        assert s.scalar(select(m.Callback.status)) == "CANCELLED"
+        plan = plan_day(s, rules)
+    assert "R022" not in {h["retailer_id"] for h in plan.human_queue}
+    assert "R022" not in {c.retailer_id for c in plan.calls}
+
+
+def test_unknown_retailer_is_a_clear_error(factory, rules):
+    """Review T5."""
+    from salesagent.domain.errors import DomainError
+    with pytest.raises(DomainError) as e:
+        brief(factory, "R999", rules)
+    assert e.value.code == "UNKNOWN_RETAILER"
+
+
+def test_one_business_clock_for_a_call(factory, rules, now):
+    """Review T6: a call ended before it started (wall clock vs business clock)."""
+    later = now + dt.timedelta(minutes=3)
+    sid = order_today(factory, rules, now, "R022", {"P001": 1})
+    with factory.begin() as s:
+        call = s.get(m.CallSession, sid)
+        call.ended_at = later  # the call ran three minutes
+    with factory() as s:
+        call = s.get(m.CallSession, sid)
+        order = s.scalar(select(m.Order).where(m.Order.session_id == sid))
+    assert call.started_at.astimezone(IST).date() == rules.as_of_date
+    assert call.started_at <= order.confirmed_at <= call.ended_at

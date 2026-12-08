@@ -38,13 +38,15 @@ def not_callable_reasons(s: Session, retailer_id: str) -> list[str]:
     return reasons
 
 
-def start_session(s: Session, retailer_id: str, *, mode: str, language: str) -> m.CallSession:
+def start_session(s: Session, retailer_id: str, *, mode: str, language: str, now: dt.datetime) -> m.CallSession:
+    """`now` is business time (clock.business_now): every business timestamp uses one clock,
+    so a call can't 'end before it starts' (review T6)."""
     reasons = not_callable_reasons(s, retailer_id)
     if reasons:
         raise DomainError("NOT_CALLABLE", f"{retailer_id} must not be called: {', '.join(reasons)}.", reasons=reasons)
     call = m.CallSession(session_id=uuid.uuid4(), retailer_id=retailer_id, mode=mode, stage="VERIFY",
                          language=language, state={"cart": Cart().model_dump(), "identity_confirmed": False},
-                         state_version=0)
+                         state_version=0, started_at=now)
     s.add(call)
     s.flush()
     return call

@@ -10,6 +10,7 @@ Steps, all inside the caller's transaction (any DomainError rolls back everythin
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from decimal import Decimal
 
@@ -28,9 +29,10 @@ def idempotency_key(session_id: uuid.UUID, cart_version: int) -> str:
 
 
 def commit_order(s: Session, *, session_id: uuid.UUID, cart: Cart, agreed_prices: dict[str, Decimal],
-                 confirmation_text: str, language: str, rules: BusinessRules) -> m.Order:
-    """Commit the confirmed cart. `agreed_prices` are the unit prices stated in the read-back.
-    Calling again with the same session and cart version returns the same order."""
+                 confirmation_text: str, language: str, rules: BusinessRules, now: dt.datetime) -> m.Order:
+    """Commit the confirmed cart. `agreed_prices` are the unit prices stated in the read-back;
+    `now` is business time. Calling again with the same session and cart version returns the
+    same order."""
     key = idempotency_key(session_id, cart.version)
     s.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
     existing = s.scalar(select(m.Order).where(m.Order.idempotency_key == key))
@@ -65,7 +67,7 @@ def commit_order(s: Session, *, session_id: uuid.UUID, cart: Cart, agreed_prices
     order = m.Order(order_id=order_id, session_id=session_id, retailer_id=retailer.retailer_id,
                     distributor_id=retailer.distributor_id, idempotency_key=key, cart_version=cart.version,
                     order_value_inr=total, confirmation_text=confirmation_text, language=language,
-                    oms_status="PENDING")
+                    oms_status="PENDING", confirmed_at=now)
     s.add(order)
     s.add_all(items)
     s.flush()  # movements reference the order

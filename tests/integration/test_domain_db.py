@@ -14,13 +14,14 @@ from salesagent.domain import cases, orders, sessions
 from salesagent.domain.cart import Cart
 from salesagent.domain.clock import IST
 from salesagent.domain.errors import DomainError
+from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
 
 
 def start(factory, retailer="R022"):
     with factory.begin() as s:
-        return sessions.start_session(s, retailer, mode="text", language="hi-IN").session_id
+        return sessions.start_session(s, retailer, mode="text", language="hi-IN", now=NOW).session_id
 
 
 def distributor_of(factory, retailer):
@@ -40,7 +41,7 @@ def build_cart(factory, retailer, items):
 def commit(factory, sid, cart, quote, rules, words="हाँ, कन्फर्म कर दीजिए"):
     with factory.begin() as s:
         return orders.commit_order(s, session_id=sid, cart=cart, agreed_prices=quote.prices,
-                                   confirmation_text=words, language="hi-IN", rules=rules).order_id
+                                   confirmation_text=words, language="hi-IN", rules=rules, now=NOW).order_id
 
 
 def stock(factory, dist, sku):

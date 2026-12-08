@@ -11,8 +11,9 @@ def h(sku="P001", last=12, prev=10, avg=14, days=32):
     return History(sku, last, prev, avg, days)
 
 
-def prod(sku, name, pack, qty, category="Coconut oil", price=100, moq=1):
-    return ProductInfo(sku, name, pack, Decimal(qty), category, Decimal(price), moq)
+def prod(sku, name, pack, base, category="Coconut oil", price=100, moq=1):
+    """`base` is the pack size in ml or g."""
+    return ProductInfo(sku, name, pack, Decimal(base), category, Decimal(price), moq)
 
 
 # --------------------------------------------------------------------------- due
@@ -85,17 +86,21 @@ CATALOGUE = {p.sku_id: p for p in [
     prod("P013", "Livon Serum", "50 ml", 50, category="Personal care", price=84),
     prod("P009", "Saffola Oats", "500 g", 500, category="Foods", price=152),
     prod("P010", "Saffola Oats", "1 kg", 1000, category="Foods", price=280),
-    prod("P006", "Saffola Gold", "1 litre", 1, category="Edible oil", price=168),
+    prod("P006", "Saffola Gold", "1 litre", 1000, category="Edible oil", price=168),
+    prod("P003", "Parachute Coconut Oil", "1 litre", 1000, price=328),
 ]}
 ALL_IN_STOCK = dict.fromkeys(CATALOGUE, 50)
 
 
 def test_trade_up_only_for_heavy_buyers_with_bigger_pack_in_stock(rules):
     heavy = [h("P002", avg=14)]
-    assert trade_up(heavy, CATALOGUE, ALL_IN_STOCK, rules)["sku_id"] == "P001"
+    assert trade_up(heavy, CATALOGUE, ALL_IN_STOCK, rules)["sku_id"] == "P001"  # the next size up
     assert trade_up([h("P002", avg=4)], CATALOGUE, ALL_IN_STOCK, rules) is None  # below the volume threshold
-    assert trade_up(heavy, CATALOGUE, {**ALL_IN_STOCK, "P001": 0}, rules) is None  # bigger pack out of stock
-    assert trade_up(heavy + [h("P001", avg=2)], CATALOGUE, ALL_IN_STOCK, rules) is None  # already buys it
+    # 500 ml out of stock or already bought: the next size up is the 1 litre
+    assert trade_up(heavy, CATALOGUE, {**ALL_IN_STOCK, "P001": 0}, rules)["sku_id"] == "P003"
+    assert trade_up(heavy + [h("P001", avg=2)], CATALOGUE, ALL_IN_STOCK, rules)["sku_id"] == "P003"
+    # every bigger pack out of stock: no trade-up
+    assert trade_up(heavy, CATALOGUE, {**ALL_IN_STOCK, "P001": 0, "P003": 0}, rules) is None
 
 
 def test_cross_sell_trusts_the_flag_only_when_history_agrees(rules):
@@ -118,3 +123,17 @@ def test_cross_sell_skips_already_bought_and_out_of_stock(rules):
     # Livon out of stock, and nothing else adjacent in this small catalogue: no cross-sell at all
     assert cross_sell(workbook_flag="No clear opportunity", history=history, products=CATALOGUE,
                       stock={**ALL_IN_STOCK, "P013": 0}, rules=rules) is None
+
+
+def test_trade_up_compares_packs_in_base_units(rules):
+    """Review T1: '1 litre' is stored as 1 l and '500 ml' as 500 ml; the bigger pack must win."""
+    from salesagent.recommend.rules import pack_base
+    assert pack_base(Decimal(1), "l") > pack_base(Decimal(500), "ml")
+    assert pack_base(Decimal(1), "kg") > pack_base(Decimal(500), "g")
+    # heavy 500 ml buyer -> the 1 litre (500 ml was compared as 500 > 1 and never offered)
+    assert trade_up([h("P001", avg=14)], CATALOGUE, ALL_IN_STOCK, rules)["sku_id"] == "P003"
+    # heavy 1 litre buyer: nothing bigger exists; must not "trade up" to 200 ml
+    assert trade_up([h("P003", avg=14)], CATALOGUE, ALL_IN_STOCK, rules) is None
+    # heavy 1 kg oats buyer: must not be offered the 500 g
+    assert trade_up([h("P010", avg=14)], CATALOGUE, ALL_IN_STOCK, rules) is None
+    assert trade_up([h("P009", avg=14)], CATALOGUE, ALL_IN_STOCK, rules)["sku_id"] == "P010"

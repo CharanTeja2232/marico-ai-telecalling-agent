@@ -113,6 +113,20 @@ Last updated: 2026-12-08
     - the four §9 edge cases
     - 100 briefs stored
   - Also tested: callbacks in the day plan, suppressed contacts skipped.
+- **Phase 3 review** (2026-12-08): 6 bugs, each reproduced against the test database before fixing.
+  - **High:**
+    - T1: trade-up compared pack sizes across units ("1 litre" stored as 1 vs "500 ml" as 500), so 18 of 100 real briefs offered a *smaller* pack and real trade-ups were missed. Packs are now compared in ml/g.
+    - T2: orders taken by the agent didn't feed back, so the same items were re-pitched and the retailer re-planned the same day. Briefs now treat committed orders as the latest purchase (`placed_through_agent`), and the scheduler skips `ORDERED_TODAY`.
+    - T6: `started_at` and `confirmed_at` used the database's wall clock while `ended_at` used business time, so a call "ended before it started". `start_session` and `commit_order` now take business `now`.
+  - **Medium:**
+    - T3: `max_attempts_per_day` was configured but unused. The scheduler now counts today's attempts; callbacks the retailer asked for are exempt.
+    - T4: a do-not-call didn't cancel booked callbacks. A confirmed DNC now cancels them, and the scheduler drops DNC retailers from the human queue too. Callback status is a constrained set.
+  - **Low:** T5: an unknown retailer crashed; now `UNKNOWN_RETAILER`, and the CLI exits with code 2.
+  - Evidence:
+    - The independent repro script went from 6 BUG to all ok.
+    - The two regression tests that don't depend on the new signatures fail on the old code.
+    - The others call the new `now=` signatures, so on the old code they error rather than fail. That is recorded here rather than claimed as proof.
+  - **Suite: 119 passing.** Day plan unchanged: 38 AI calls, 59 for people, 3 skipped.
 
 ## In progress
 

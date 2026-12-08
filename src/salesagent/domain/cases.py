@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from salesagent.config import BusinessRules
@@ -76,9 +76,12 @@ def request_do_not_call(s: Session, *, session_id: uuid.UUID, retailer_id: str, 
     """Verified retailer: set their DNC flag. Unverified person: suppress the contact until a
     human reviews it, without touching the retailer's record (ADR-009). Returns which happened."""
     retailer = s.get(m.Retailer, retailer_id)
+    if retailer is None:
+        raise DomainError("UNKNOWN_RETAILER", f"No retailer {retailer_id}.")
     if identity_confirmed:
         pref = s.get(m.RetailerPreference, retailer_id)
         pref.do_not_call, pref.dnc_updated_at, pref.dnc_source = True, now, f"call:{session_id}"
+        _cancel_pending_callbacks(s, retailer_id)
         return "dnc"
     already = s.scalar(select(m.ContactSuppression).where(m.ContactSuppression.contact_id == retailer.contact_id,
                                                           m.ContactSuppression.status == "pending_review"))
@@ -103,4 +106,11 @@ def review_suppression(s: Session, suppression_id: int, *, decision: str, review
     if decision == "confirmed_dnc":
         pref = s.get(m.RetailerPreference, sup.retailer_id)
         pref.do_not_call, pref.dnc_updated_at, pref.dnc_source = True, now, f"review:{reviewer}"
+        _cancel_pending_callbacks(s, sup.retailer_id)
     return sup
+
+
+def _cancel_pending_callbacks(s: Session, retailer_id: str) -> None:
+    """A do-not-call overrides any callback booked earlier, by the AI or for a person (review T4)."""
+    s.execute(update(m.Callback).where(m.Callback.retailer_id == retailer_id, m.Callback.status == "PENDING")
+              .values(status="CANCELLED"))

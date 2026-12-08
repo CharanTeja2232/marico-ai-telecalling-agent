@@ -22,8 +22,19 @@ from salesagent.config import BusinessRules, business_rules
 from salesagent.db import models as m
 from salesagent.db.session import session_factory
 from salesagent.domain import catalog, sessions
+from salesagent.domain.clock import IST
+from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES, TTS_LANGUAGES
-from salesagent.recommend.rules import History, ProductInfo, cross_sell, due_reason, suggest_quantity, trade_up
+from salesagent.recommend.rules import (
+    History,
+    ProductInfo,
+    apply_placed_orders,
+    cross_sell,
+    due_reason,
+    pack_base,
+    suggest_quantity,
+    trade_up,
+)
 
 
 def language_reasons(language: str, rules: BusinessRules) -> list[str]:
@@ -36,15 +47,22 @@ def language_reasons(language: str, rules: BusinessRules) -> list[str]:
 
 def build_brief(s: Session, retailer_id: str, rules: BusinessRules) -> dict:
     retailer = s.get(m.Retailer, retailer_id)
+    if retailer is None:
+        raise DomainError("UNKNOWN_RETAILER", f"No retailer {retailer_id}.")  # review T5
     pref = s.get(m.RetailerPreference, retailer_id)
-    products = {p.sku_id: ProductInfo(p.sku_id, p.product_name, p.pack_size_label, p.pack_qty, p.category,
-                                      p.billing_price_inr, p.moq_units)
+    products = {p.sku_id: ProductInfo(p.sku_id, p.product_name, p.pack_size_label, pack_base(p.pack_qty, p.pack_uom),
+                                      p.category, p.billing_price_inr, p.moq_units)
                 for p in s.scalars(select(m.Product))}
     stock = dict(s.execute(select(m.DistributorInventory.sku_id, m.DistributorInventory.available_units)
                            .where(m.DistributorInventory.distributor_id == retailer.distributor_id)).all())
     history = [History(h.sku_id, h.last_qty, h.prev_qty, h.avg_monthly_qty, h.days_since_last_order)
                for h in s.scalars(select(m.PurchaseHistory).where(m.PurchaseHistory.retailer_id == retailer_id)
                                   .order_by(m.PurchaseHistory.sku_id))]
+    placed = [(sku, qty, at.astimezone(IST).date()) for sku, qty, at in s.execute(
+        select(m.OrderItem.sku_id, m.OrderItem.quantity, m.Order.confirmed_at)
+        .join(m.Order, m.Order.order_id == m.OrderItem.order_id)
+        .where(m.Order.retailer_id == retailer_id, m.Order.status != "REJECTED"))]
+    history = apply_placed_orders(history, placed, rules.as_of_date)
 
     reasons = sessions.not_callable_reasons(s, retailer_id) + language_reasons(pref.preferred_language, rules)
     due, unavailable = [], []
@@ -80,6 +98,8 @@ def build_brief(s: Session, retailer_id: str, rules: BusinessRules) -> dict:
         "language": CODES.get(pref.preferred_language, pref.preferred_language),
         "greeting_context": {"retailer_name": retailer.name, "city": retailer.city},
         "calling_window": [pref.window_start.strftime("%H:%M"), pref.window_end.strftime("%H:%M")],
+        "placed_through_agent": [{"sku_id": sku, "quantity": qty, "date": day.isoformat()}
+                                 for sku, qty, day in sorted(placed, key=lambda p: (p[2], p[0]))],
         "pitch": pitch,
         "also_due": also_due,
         "unavailable_regulars": unavailable,
@@ -117,11 +137,15 @@ def main(argv: list[str] | None = None) -> int:
     if not args.all and not args.retailer_id:
         ap.error("give a retailer id or --all")
     rules = business_rules()
-    with session_factory().begin() as s:
-        briefs = build_all(s, rules) if args.all else [build_brief(s, args.retailer_id, rules)]
-        if args.store:
-            for b in briefs:
-                store_brief(s, b)
+    try:
+        with session_factory().begin() as s:
+            briefs = build_all(s, rules) if args.all else [build_brief(s, args.retailer_id, rules)]
+            if args.store:
+                for b in briefs:
+                    store_brief(s, b)
+    except DomainError as e:
+        print(f"error: {e.message}", file=sys.stderr)
+        return 2
     if args.all:
         callable_ = [b for b in briefs if b["eligibility"]["callable"]]
         print(f"{len(briefs)} briefs{' stored' if args.store else ''}; {len(callable_)} callable by the AI; "

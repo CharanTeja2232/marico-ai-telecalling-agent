@@ -6,6 +6,7 @@ call and the agent can say *why* it suggests something.
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 from dataclasses import dataclass
 from decimal import Decimal
@@ -20,12 +21,21 @@ FLAG_CROSS_SELL = {
 }
 
 
+# Pack sizes compared in base units, so "1 litre" (1 l) is bigger than "500 ml" (review T1).
+BASE_UNITS = {"ml": Decimal(1), "l": Decimal(1000), "g": Decimal(1), "kg": Decimal(1000)}
+
+
+def pack_base(qty: Decimal, uom: str) -> Decimal:
+    """Pack size in ml or g."""
+    return Decimal(qty) * BASE_UNITS[uom]
+
+
 @dataclass(frozen=True)
 class ProductInfo:
     sku_id: str
     name: str
     pack: str
-    pack_qty: Decimal
+    pack_base: Decimal  # size in ml or g, from pack_base()
     category: str
     price: Decimal
     moq: int
@@ -45,6 +55,22 @@ class Suggestion:
     quantity: int
     status: str  # "suggest" | "not_needed" | "unavailable"
     note: str = ""
+
+
+# --------------------------------------------------------------------------- history
+
+
+def apply_placed_orders(history: list[History], placed: list[tuple[str, int, dt.date]],
+                        as_of: dt.date) -> list[History]:
+    """Orders taken through the system are newer than the workbook snapshot: each becomes the
+    SKU's last order, so what was just ordered stops being due (review T2). The monthly
+    average is kept; a SKU never bought before gets no average (falls back to frequency)."""
+    by_sku = {h.sku_id: h for h in history}
+    for sku, qty, day in sorted(placed, key=lambda p: p[2]):
+        old = by_sku.get(sku)
+        by_sku[sku] = History(sku, qty, old.last_qty if old else 0, old.avg_monthly_qty if old else 0,
+                              max(0, (as_of - day).days))
+    return [by_sku[k] for k in sorted(by_sku)]
 
 
 # --------------------------------------------------------------------------- replenishment
@@ -111,10 +137,10 @@ def trade_up(history: list[History], products: dict[str, ProductInfo], stock: di
             break
         small = products[h.sku_id]
         bigger = [p for p in products.values()
-                  if p.name == small.name and p.pack_qty > small.pack_qty and p.sku_id not in bought
+                  if p.name == small.name and p.pack_base > small.pack_base and p.sku_id not in bought
                   and stock.get(p.sku_id, 0) >= p.moq]
         if bigger:
-            target = min(bigger, key=lambda p: p.pack_qty)
+            target = min(bigger, key=lambda p: p.pack_base)  # the next size up
             best = {"from_sku": small.sku_id, "sku_id": target.sku_id, "name": target.name, "pack": target.pack,
                     "reason": f"Buys about {h.avg_monthly_qty} x {small.pack} a month; the {target.pack} pack is "
                               f"in stock"}

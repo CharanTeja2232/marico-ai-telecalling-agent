@@ -259,6 +259,7 @@ class Callback(Base):
 
     __table_args__ = (
         CheckConstraint("assignee IN ('ai', 'human')", name="ck_callback_assignee"),
+        CheckConstraint("status IN ('PENDING', 'DONE', 'CANCELLED')", name="ck_callback_status"),
         # One pending callback per call (Phase 0 L6); enforced even under concurrent requests.
         Index("uq_callback_pending_per_session", "session_id", unique=True,
               postgresql_where=text("status = 'PENDING'")),
