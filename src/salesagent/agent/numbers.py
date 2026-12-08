@@ -40,7 +40,9 @@ UNIT_WORDS = {"piece", "pieces", "pc", "pcs", "pack", "packs", "packet", "packet
               "boxes", "litre", "liter", "kg", "पीस", "पैक", "पैकेट", "बोतल", "बॉक्स", "लीटर", "पीसुलु", "పీసులు",
               "ప్యాక్‌లు", "ప్యాకెట్లు", "dabba", "peti"}
 
-_TOKEN = re.compile(r"[\wऀ-ॿఀ-౿]+(?:[.,]\d+)*")
+# Devanagari letters and signs, but not the danda "।" / "॥" (U+0964-5): speech-to-text ends Hindi sentences
+# with it, and "10।" read as one token hid the number (Phase 5 harness finding).
+_TOKEN = re.compile(r"[\wऀ-ॣ०-ॿఀ-౿]+(?:[.,]\d+)*")
 
 
 def tokens(text: str) -> list[str]:

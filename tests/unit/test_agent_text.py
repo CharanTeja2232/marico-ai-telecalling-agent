@@ -174,3 +174,11 @@ def test_decimals_are_kept():
     assert numbers_in("2.5 kg") == [2.5]
     assert not content_check("हाँ, 2.5 कर दो", {2})[0]
     assert numbers_in("कुल ₹1,408.00") == [1408]
+
+
+def test_danda_does_not_hide_a_number():
+    """Phase 5 harness: "कुल ₹880।" gave no number, so "हाँ, कर दो 10।" passed the content check."""
+    assert numbers_in("कुल ₹880।") == [880]
+    assert numbers_in("हाँ, कर दो 10॥ ठीक") == [10]
+    assert numbers_in("५ पीस।") == [5]  # Devanagari digits still count
+    assert not content_check("हाँ, कर दो 10।", {5, 176, 880})[0]

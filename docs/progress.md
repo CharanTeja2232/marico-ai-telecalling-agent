@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 4 complete. Phase 5, the scenario simulation harness, is next.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
+**Phase 5 in progress: the scenario harness is built and piloted. The full baseline run is waiting for the user's go-ahead on cost.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
 
 ## Done
 
@@ -186,11 +186,27 @@ Last updated: 2026-12-08
 
 ## In progress
 
-- Nothing.
-
-## Not started
-
-- Phase 5: scenario simulation harness (LLM-played retailer for the 19 workbook and 6 surprise scenarios; DB assertions; hard-invariant checks; report in docs/eval/).
+- **Phase 5: scenario harness** (2026-12-08). Details and pilot findings: [eval/README.md](eval/README.md). Design: ADR-015.
+  - Built in `src/salesagent/eval/`:
+    - 25 scenarios (CS01–CS19, S1–S6), each with a workbook retailer, a persona and database expectations;
+    - an LLM-played retailer that hears only the agent's spoken words;
+    - 9 hard invariants;
+    - scenario checks and metrics;
+    - a runner that reseeds a separate `salesagent_eval` database before each call;
+    - a markdown report.
+  - LLM usage metering: `LLMResponse.usage` and `MeteredClient` count calls, tokens (including cached) and time.
+  - Harness tests with scripted LLMs show a correct agent passes, and that guessed units, unended calls, invented prices and pre-identity disclosure are caught.
+  - **Bug found and fixed:** the danda "।" hid a sentence-final number from `numbers_in`. Regression test added.
+  - Pilot: 12 real calls.
+    - Cost per simulated call: about 12 LLM calls and 24k prompt tokens, 86% cached; ₹0.05–0.17. Full suite of 168 calls: ≈ ₹8–29, about 10 minutes.
+    - Simulator and metric problems found and fixed.
+    - Agent problems recorded, to fix after the baseline:
+      - **critical:** told the retailer "order confirmed" when `confirm_order` was never called; the database guard held;
+      - no callback offer on "not today";
+      - three pitches in a row;
+      - Hindi text after a switch to English;
+      - an order UUID read aloud.
+  - **Suite: 272 passing**; lint clean.
 
 ## Blockers
 
@@ -202,10 +218,11 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Assumptions not yet verified
 
-- Sarvam rate limits and concurrency for this account (one 429 seen in Phase 0).
+- Sarvam rate limits and concurrency for this account (one 429 seen in Phase 0; none in 12 sequential Phase 5 pilot calls).
+- Sarvam's LLM price for this account: published figures disagree (₹4–15 per 1M input tokens), so Phase 5 cost estimates give a range.
 - Whether the one-word "Parachute" transcripts come from echo or from keyterm biasing (Phase 6).
 - That the formal WAV pronunciation comparison would not change the choice of Bulbul v3. The user's live impression was good.
 
 ## Next steps
 
-1. Phase 5: the scenario harness, driving `Conversation` with an LLM-played retailer and checking outcomes in the database. Measure L3, L9 and repeated suggestions; cost per call. Consider Pipecat's `pipecat.evals` (Phase 0 V14) against a small custom harness.
+1. Phase 5, with the user's go-ahead: the full baseline run (hi/en × 3, te subset × 3). Then triage every failure (agent, simulator or scenario), fix the agent problems in one batch with regression tests, rerun, and write the final report in `docs/eval/`.

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://salesagent:salesagent@localhost:5433/salesagent"
     test_database_url: str = "postgresql+psycopg://salesagent:salesagent@localhost:5433/salesagent_test"
+    eval_database_url: str = "postgresql+psycopg://salesagent:salesagent@localhost:5433/salesagent_eval"
     sarvam_api_key: SecretStr | None = None
     llm_model: str = "sarvam-105b-conversations"  # chosen in Phase 0 (ADR-003)
     workbook_path: Path | None = None

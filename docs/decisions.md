@@ -243,3 +243,35 @@ Each record states the context, the alternatives considered, the decision, why, 
 - **Evidence:**
   - Smoke test 2026-12-08: the generated greeting had no disclosure. The LLM called `end_call` with no goodbye.
   - After the change, both templates were spoken and the call ended gracefully ([report §4.3](spikes/phase0-report.md#43-pipeline-smoke-test-browser-pane-2026-12-08)).
+
+## ADR-015: A small custom scenario harness, checked against the database
+
+- **Status:** Accepted, 2026-12-08
+- **Context:** Phase 5 must run the 19 workbook scenarios and the 6 surprise scenarios several times in each language and judge every run. An LLM agent's own account of a call ("order placed") is the thing under test, so it can't be the evidence.
+- **Alternatives:**
+  - Pipecat's `pipecat.evals` (Phase 0 V14). It drives a pipeline and scores transcripts with an LLM.
+  - Hand-written scripted retailer lines only.
+  - A small custom harness: an LLM-played retailer driving `Conversation`, with results read from the database.
+- **Decision:** A custom harness in `src/salesagent/eval/`:
+  - `personas.py`: 25 scenarios. Each names a workbook retailer, the retailer's goal, and `expect` (what the database must show).
+  - `simulator.py`: an LLM plays the retailer. It hears only what the agent says aloud, never its tools or prompt.
+  - `checks.py`:
+    - nine hard invariants on every run (order only after a full read-back and a reply, stock, billing prices, spoken prices, no disclosure before identity, wrong party, outcome against data, one order, do-not-call);
+    - the scenario's checks;
+    - metrics.
+  - `run.py`: reseeds a separate `salesagent_eval` database before every run and writes JSONL with the full transcript.
+  - `report.py`: turns the JSONL into markdown.
+- **Rationale:**
+  - The agent core is framework-free (ADR-002), so the harness drives it directly. Pipecat adds nothing until Phase 6, whose parity check covers the voice path.
+  - Judging from the database catches what a transcript-grading LLM misses: a wrong quantity, a price that isn't the billing price, an order with no read-back.
+  - Scripted retailers can't react to what the agent says. They are still used for fixed lines, such as CS18's garbled turn.
+- **Trade-offs:**
+  - The simulated retailer is an LLM. It can stray from its persona, so every failure is triaged as agent, simulator or scenario.
+  - Each run costs LLM tokens for both sides, so the suite is paid for (measured per call; see `docs/eval/`).
+  - Speech effects (echo, mis-transcription, barge-in) are out of scope here and belong to Phase 6.
+- **Evidence:** Harness unit tests with scripted LLMs on the test database show three things:
+  - a correct agent passes;
+  - a guessed box conversion, an unended call, an invented price and a disclosure before identity are each caught;
+  - a provider failure is recorded and does not crash the suite.
+
+  It also found a parser bug: the danda "।" hid a sentence-final number from `numbers_in`.
