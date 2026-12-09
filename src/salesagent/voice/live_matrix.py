@@ -119,10 +119,10 @@ MATRIX: list[LiveCall] = [
 # agent's pitch was refused (fixed: ToolExecutor._answers_offer), and never reached its read-back, so R1 is A0
 # with one extra line that exercises the fix.
 MATRIX.append(LiveCall(
-    "R1-hi", "Regression for the A0 fix: a quantity answers the pitch; then the A0 read-back barge-in", "R022", "hi",
+    "R1-hi", "Regression for both A0 fixes: a quantity answers the pitch; half a litre is 500 ml; read-back barge-in", "R022", "hi",
     [("हाँ जी, नेशनल स्टोर्स से बोल रहा हूँ।", HI),
      ("2 पीस चाहिए।", HI),
-     ("Parachute 500 ml के 5 पीस भी भेज दीजिए।", HI),
+     ("Parachute आधा लीटर वाले 5 पीस भी भेज दीजिए।", HI),
      ("बस, और कुछ नहीं चाहिए।", HI),
      ("हाँ हाँ, ठीक है।", HI),
      ("हाँ, ऑर्डर प्लेस कर दीजिए।", HI)],

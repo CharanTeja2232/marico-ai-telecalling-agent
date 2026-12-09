@@ -68,7 +68,7 @@ STEPS = {
               call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), RB, confirm(3)],
     "R1-hi": [ID, say("जी, आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। क्या अभी उसके 6 पीस चाहिए?"),
               call(item("P007", 2, "5 litre pack", "2 पीस")), say("ठीक है, 2 पीस। और कुछ?"),
-              call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")), say("जी।"),
+              call(item("P001", 5, "पीस", "Parachute आधा लीटर वाले 5 पीस")), say("जी।"),
               RB, confirm(2), confirm(2)],
     "S6-te": [ID, say("ధన్యవాదాలు! ఈరోజు ఆర్డర్ ఇస్తారా?"),
               say("పరవాలేదు. రేపు మళ్ళీ కాల్ చేయమంటారా?"),
