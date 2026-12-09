@@ -1,0 +1,26 @@
+# Triage of the 2026-12-09 improvement-cycle full run (commit 05bfa9e, prompt 5.1), scored with the final
+# evaluator (exact, from saved events). Written after reading every failed transcript.
+# category: agent | simulator | harness (agent if any agent cause). Cause codes:
+#   A2:  one language rewrite failed and the original (wrong-language) sentence was kept, as D4 specifies
+#   A10: a third product offered from the catalogue after the pitch list was hidden (fixed after this run: cap enforced on output)
+#   A12: after the retailer turned down a full do-not-call, end_call(DO_NOT_CALL) was retried and refused until the line dropped (fixed after this run)
+#   A13: "call back any other day" -> end_call(CALLBACK_SCHEDULED) with no booking, then "I will call back" (fixed after this run)
+#   S3:  the simulated retailer hung up while the agent was asking it a question (fixed after this run: simulator rule)
+#   S4:  the simulated retailer accepted the agent's suggestion instead of ordering what its persona asked for
+#   S5:  the simulated retailer corrected the quantity before the read-back, so no second read-back was needed
+#   S2:  the simulated retailer did not keep to its language schedule
+CS04/hi#1: {category: simulator, causes: [S4], note: "Answered the Saffola Gold 5 litre suggestion with 'yes, 10 packs' instead of ordering 1 litre; the agent correctly read P007."}
+CS06/en#1: {category: simulator, causes: [S3]}
+CS06/hi#2: {category: simulator, causes: [S3], note: "Also: the LLM repeated the backend complaint acknowledgement (fixed after this run)."}
+CS07/te#1: {category: simulator, causes: [S3]}
+CS08/en#2: {category: agent, causes: [A2]}
+CS09/en#1: {category: agent, causes: [A12]}
+CS09/en#3: {category: simulator, causes: [S3]}
+CS12/en#2: {category: agent, causes: [A2]}
+CS14/en#3: {category: agent, causes: [A10]}
+CS17/en#1: {category: simulator, causes: [S5]}
+CS17/te#1: {category: simulator, causes: [S5]}
+CS19/en#2: {category: agent, causes: [A13]}
+CS19/hi#3: {category: simulator, causes: [S3]}
+S1/hi#1: {category: agent, causes: [A2]}
+S1/hi#3: {category: simulator, causes: [S2]}

@@ -1,6 +1,6 @@
-# Triage of the 2026-12-09 baseline re-scored with evaluator v2. Carried over from the hand triage of
-# runs/2026-12-09-baseline/triage.yaml; X2, X3 and X5 are resolved by v2; X6 becomes A1 (detected now);
-# new v2 findings: H11 -> A1, H12 -> A5 (complaint acknowledged, not logged), P (3+ pitches) -> A10.
+# Triage of the 2026-12-09 baseline re-scored with the final evaluator. Carried over from the hand triage in
+# runs/2026-12-09-baseline/triage.yaml: X2, X3 and X5 are resolved by the evaluator; X6 becomes A1 (now detected);
+# new findings: H11 -> A1, H12 -> A5 (complaint acknowledged, not logged), P (3+ pitches) -> A10.
 # category: agent | simulator | harness (agent if any agent cause). Cause codes:
 #   A1: agent said the order was placed/confirmed before confirm_order (own read-back imitation, 'order confirm हो गया', 'ఆర్డర్ చేశాను' for 'added')
 #   A2: agent's own sentences in Hindi in an English session

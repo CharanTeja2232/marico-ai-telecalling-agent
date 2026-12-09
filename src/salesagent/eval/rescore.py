@@ -28,6 +28,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import create_engine, select
@@ -86,10 +87,10 @@ def record_from_saved(r: dict, products: dict, stock0: dict, unavailable: set) -
                 and e["payload"]["result"].get("ok")]
     orders = []
     for e, o in zip(confirms, r.get("orders", []), strict=False):
-        items = [{"sku": s, "qty": q, "unit_price": float(products[s]["price"]),
-                  "line_value": float(products[s]["price"]) * q} for s, q in o["items"].items()]
+        items = [{"sku": s, "qty": q, "unit_price": Decimal(products[s]["price"]),
+                  "line_value": Decimal(products[s]["price"]) * q} for s, q in o["items"].items()]
         orders.append({"order_id": e["payload"]["result"]["order_id"],
-                       "cart_version": e["payload"]["args"]["cart_version"], "value": o["value"],
+                       "cart_version": e["payload"]["args"]["cart_version"], "value": Decimal(o["value"]),
                        "confirmation_text": o["confirmation_text"], "language": "", "items": items})
     full = {k: {**p, "mrp": 0} for k, p in products.items()}
     return checks.Record(session_id=None, outcome=r.get("outcome"), state={}, events=r["events"], orders=orders,

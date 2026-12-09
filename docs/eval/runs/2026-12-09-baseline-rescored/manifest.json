@@ -215,12 +215,17 @@
     "source": "docs/eval/runs/2026-12-09-baseline",
     "evaluator_version": "v2",
     "evaluator_git": {
-      "commit": "3dd62362207003fac72285e45a9455b282a1fb03",
+      "commit": "4c77bca6bda8d7363944b6baa53d8489c7d649d9",
       "branch": "main",
-      "dirty": false,
-      "dirty_files": []
+      "dirty": true,
+      "dirty_files": [
+        "D docs/eval/runs/2026-12-09-baseline-rescored/manifest.json",
+        " D docs/eval/runs/2026-12-09-baseline-rescored/report.md",
+        " D docs/eval/runs/2026-12-09-baseline-rescored/results.jsonl",
+        " D docs/eval/runs/2026-12-09-baseline-rescored/triage.yaml"
+      ]
     },
-    "at": "2026-12-09T05:56:46+00:00",
+    "at": "2026-12-09T06:42:59+00:00",
     "method": "- H10 explicit yes (deterministic): exact, from the saved order confirmation and the read-back\n  template in the saved transcript.\n- H11 false order claims: the source run's own event-level H11 findings, plus the corrected\n  detector applied to the agent's sentences before the retailer's confirming reply (transcript\n  level). The baseline saved no raw events, so a claim in the confirming turn itself can only\n  come from the original event-level check.\n- H12 false callback / complaint acknowledgements (new): transcript level. A claim counts when no\n  matching record exists anywhere in the call. Live runs check it against the moment of the claim,\n  which is stricter; so the re-scored baseline is, if anything, scored leniently.\n- P pitching (D3) and \"out of stock shown\": the same view functions live runs use, on the saved\n  transcript and tool calls.\n- Outcome checks: recomputed from the saved outcome against the current scenario expectations.\n- Everything else (data invariants, language checks, scenario checks on the database): the source\n  run's saved results, unchanged."
   }
 }
