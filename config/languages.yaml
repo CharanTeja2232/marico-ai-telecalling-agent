@@ -20,6 +20,19 @@ hi-IN:
   closing_unconfirmed: "मैं अभी ये ऑर्डर प्लेस नहीं कर रहा हूँ। हमारे प्रतिनिधि {when} आपको कॉल करके ऑर्डर कन्फर्म करेंगे। धन्यवाद!"
   closing_dnc: "ठीक है, अब हम आपको कॉल नहीं करेंगे। धन्यवाद, आपका दिन शुभ हो!"
   closing: "धन्यवाद, आपका दिन शुभ हो!"
+  ack_order: "आपका ₹{value} का ऑर्डर दर्ज हो गया है और डिस्ट्रीब्यूटर को भेज दिया जाएगा।"
+  # Requests the call must not end without handling (A14 obligation ledger). A person request needs a
+  # person word AND a contact word; a complaint needs a defect word AND an earlier-delivery word.
+  person_words: [सेल्स ऑफिसर, सेल्स अफसर, सेल्स वाले, सेल्समैन, सेल्स मैन, सेल्स प्रतिनिधि, प्रतिनिधि, आपके मैनेजर,
+                 एरिया मैनेजर, अधिकारी, किसी इंसान, इंसान से, sales officer, salesman, sales wale]
+  contact_words: [बात, कॉल, फोन, फ़ोन, call, मिल, भेज, संपर्क, baat, phone]
+  defect_words: [लीक, टूट, फट, खराब, ख़राब, एक्सपायर, डैमेज, गलत माल, गलत सामान, ग़लत माल, कम आ, कम मिल, kharab, leak, damage]
+  delivery_words: [पिछली, पिछले, पिछला, डिलीवरी, आया, आए, आये, आई, मिला, मिले, pichhli, delivery]
+  # Do-not-call (D1 and its edge): permanent markers are honoured at once; "again" is explicit unless the
+  # retailer is turning down the callback we just offered; a soft "no need" then declines only that callback.
+  dnc_permanent: [कभी, कभी भी, फिर कभी, बिल्कुल, आगे से, कोई कॉल, कोई भी कॉल, कोई call, kabhi, bilkul]
+  dnc_again: [दोबारा, फिर से, dobara, phir se]
+  callback_decline: [ज़रूरत नहीं, जरूरत नहीं, रहने दो, रहने दीजिए, नहीं चाहिए, zarurat nahi, zaroorat nahi]
   ack_callback: "ठीक है, मैं आपको {when} कॉल करूँगा।"
   ack_human: "ठीक है, हमारे सेल्स प्रतिनिधि आपको {when} कॉल करेंगे।"
   ack_complaint: "इस परेशानी के लिए माफ़ी चाहता हूँ। आपकी शिकायत दर्ज कर ली गई है और हमारी टीम इसे देखेगी।"
@@ -46,8 +59,6 @@ hi-IN:
   decline: [नहीं, नही, मत, nahi, nahin, "no"]
   decline_all: [कुछ नहीं चाहिए, कुछ नहीं लेना, कुछ नहीं मंगाना, आज नहीं, ज़रूरत नहीं, जरूरत नहीं, ऑर्डर नहीं, order नहीं,
                 नहीं मंगा, बस इतना ही, इतना ही, बस यही, kuch nahi chahiye, aaj nahi]
-  # A do-not-call request is explicit when it says "again / ever / any call" (D1); otherwise ask once.
-  dnc_explicit: [दोबारा, फिर से, फिर कभी, कभी, कोई कॉल, कोई भी कॉल, कोई call, dobara, phir se, kabhi]
 
 en-IN:
   name: English
@@ -62,6 +73,16 @@ en-IN:
   closing_unconfirmed: "I am not placing this order now. Our representative will call you {when} to confirm it. Thank you!"
   closing_dnc: "Understood, we will not call you again. Thank you, have a good day!"
   closing: "Thank you, have a good day!"
+  ack_order: "Your order of ₹{value} is recorded and will be sent to your distributor."
+  person_words: [sales officer, sales rep, sales representative, your representative, salesman, sales person,
+                 salesperson, a real person, a human, your manager, area manager, someone from your, sales team]
+  contact_words: [call, talk, speak, contact, phone, ring, visit, come]
+  defect_words: [leak, damage, broken, expired, wrong product, wrong item, wrong quantity, missing, torn, short supply]
+  delivery_words: [last delivery, last order, last time, delivered, came, arrived, previous, delivery, sent]
+  dnc_permanent: [never, ever, anymore, any more, stop calling, at all, no calls, any calls, this number]
+  dnc_again: [again]
+  callback_decline: [no need, not needed, no thanks, no thank you, "no, thank you", not required, "don't need",
+                     do not need]
   ack_callback: "Sure, I will call you {when}."
   ack_human: "Sure, our sales representative will call you {when}."
   ack_complaint: "I am sorry for the trouble. Your complaint is registered and our team will look into it."
@@ -80,7 +101,6 @@ en-IN:
   decline: ["no", not, "don't", dont]
   decline_all: ["don't need anything", do not need anything, need nothing, nothing today, not today, no order,
                 "won't order", "can't order", cannot order, not ordering, "that's all", that is all, "that's it"]
-  dnc_explicit: [again, ever, never, anymore, any more, any calls, no calls, this number]
 
 te-IN:
   name: Telugu
@@ -95,6 +115,14 @@ te-IN:
   closing_unconfirmed: "ఈ ఆర్డర్‌ను ఇప్పుడు ప్లేస్ చేయడం లేదు. మా ప్రతినిధి {when} కాల్ చేసి కన్ఫర్మ్ చేస్తారు. ధన్యవాదాలు!"
   closing_dnc: "సరే, ఇకపై మీకు కాల్ చేయము. ధన్యవాదాలు, శుభదినం!"
   closing: "ధన్యవాదాలు, శుభదినం!"
+  ack_order: "మీ ₹{value} ఆర్డర్ నమోదైంది, డిస్ట్రిబ్యూటర్‌కు పంపబడుతుంది."
+  person_words: [సేల్స్ ఆఫీసర్, సేల్స్ మేన్, సేల్స్ ప్రతినిధి, ప్రతినిధి, మీ మేనేజర్, మనిషితో, sales officer, sales representative]
+  contact_words: [మాట్లాడ, కాల్, ఫోన్, కలవ, call]
+  defect_words: [లీక్, పగిలి, పాడై, చిరిగి, తక్కువ వచ్చ, డ్యామేజ్, damage, leak]
+  delivery_words: [గత, చివరి, వచ్చ, డెలివరీ, అందిన, delivery]
+  dnc_permanent: [ఇంకెప్పుడూ, ఎప్పుడూ, ఇకపై, never]
+  dnc_again: [మళ్ళీ, again]
+  callback_decline: [అవసరం లేదు, అక్కర్లేదు, no need]
   ack_callback: "సరే, నేను మీకు {when} కాల్ చేస్తాను."
   ack_human: "సరే, మా సేల్స్ ప్రతినిధి మీకు {when} కాల్ చేస్తారు."
   ack_complaint: "ఇబ్బందికి క్షమించండి. మీ ఫిర్యాదు నమోదైంది, మా టీమ్ దీన్ని చూస్తుంది."
@@ -115,4 +143,3 @@ te-IN:
   nothing_else: [ఇంకేమీ వద్దు, ఇంకా ఏమీ వద్దు, ఇంకేం వద్దు, ఇంకేమి వద్దు, వేరే ఏమీ వద్దు, ఇంకేమీ అక్కర్లేదు, inkemi vaddu]
   decline: [వద్దు, కాదు, లేదు, vaddu, kaadu, ledu, "no"]
   decline_all: [ఏమీ వద్దు, ఆర్డర్ చేయలేము, ఆర్డర్ వద్దు, ఈరోజు వద్దు, ఏమీ అవసరం లేదు, ఇంకేమీ వద్దు, అంతే, not today]
-  dnc_explicit: [మళ్ళీ, ఇంకెప్పుడూ, ఎప్పుడూ, ఇకపై, again, never]

@@ -56,6 +56,8 @@ class CallState(BaseModel):
     pitched: list[str] = Field(default_factory=list)
     last_offered: list[str] = Field(default_factory=list)
     declined: list[str] = Field(default_factory=list)
+    # A14 ledger: requests the retailer raised that the call must not end without (kind -> their words).
+    open_requests: dict[str, str] = Field(default_factory=dict)
 
     @property
     def last_user_text(self) -> str:

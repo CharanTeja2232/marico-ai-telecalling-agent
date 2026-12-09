@@ -18,7 +18,8 @@ LANGUAGES_PATH = ROOT / "config" / "languages.yaml"
 def languages(path: Path = LANGUAGES_PATH) -> dict[str, dict]:
     data = yaml.safe_load(path.read_text())
     for code, cfg in data.items():
-        for key in ("affirm", "negate", "nothing_else", "decline", "decline_all", "dnc_explicit"):
+        for key in ("affirm", "negate", "nothing_else", "decline", "decline_all", "dnc_permanent", "dnc_again",
+                    "callback_decline", "person_words", "contact_words", "defect_words", "delivery_words"):
             if not all(isinstance(w, str) for w in cfg[key]):
                 raise ValueError(f"{code}.{key} has a non-string word (quote yes/no in YAML)")
     return data

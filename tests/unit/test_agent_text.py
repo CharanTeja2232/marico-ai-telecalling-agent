@@ -182,3 +182,36 @@ def test_danda_does_not_hide_a_number():
     assert numbers_in("हाँ, कर दो 10॥ ठीक") == [10]
     assert numbers_in("५ पीस।") == [5]  # Devanagari digits still count
     assert not content_check("हाँ, कर दो 10।", {5, 176, 880})[0]
+
+
+# --------------------------------------------------------------------------- A14: requests in a turn
+
+from salesagent.agent.requests import detect  # noqa: E402
+
+
+@pytest.mark.parametrize("text, kinds", [
+    ("3 Parachute bottles in the last delivery were leaking, please have the sales officer call me.",
+     ["complaint", "human_request"]),
+    ("The last Saffola Gold pack that came was damaged. I want your sales representative to phone me.",
+     ["complaint", "human_request"]),
+    ("पिछली बार 8 मंगाए थे पर सिर्फ 5 आए, और मेरे सेल्स वाले से बात कराइए", ["complaint", "human_request"]),
+    ("पिछली डिलीवरी में पैकेट फटे हुए थे, प्रतिनिधि को फ़ोन करने को कहिए", ["complaint", "human_request"]),
+    ("గత డెలివరీలో 2 బాటిళ్లు లీక్ అయ్యాయి, మా సేల్స్ ప్రతినిధి నాకు ఫోన్ చేయాలి", ["complaint", "human_request"]),
+    ("I want to talk to a real person, not a machine.", ["human_request"]),
+    ("Last time only 5 came instead of 8.", ["complaint"]),
+])
+def test_requests_are_detected_in_every_language(text, kinds):
+    assert sorted(detect(text)) == kinds
+
+
+@pytest.mark.parametrize("text", [
+    "मैं अपने मैनेजर से बात करके बताता हूँ",  # their own manager, not ours
+    "Sales are slow this week, call me tomorrow.",
+    "नहीं, ये गलत है, 5 कर दो",  # a read-back correction, not a complaint
+    "That is wrong, make it 5 packs.",
+    "पिछली बार 4 लिया था, इस बार 6 भेज दो",
+    "Last time 4 came, send 6 this time.",
+    "Call me after 5 PM.",
+])
+def test_ordinary_turns_raise_no_request(text):
+    assert detect(text) == {}

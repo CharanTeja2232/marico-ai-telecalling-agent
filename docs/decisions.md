@@ -350,3 +350,40 @@ Each record states the context, the alternatives considered, the decision, why, 
   - The call ends right after an order is placed. A retailer who wants to add something must be called back. Accepted, because a post-commit change would need a new order and read-back anyway.
   - The keyword guard can miss phrasings. That is why it is the last line, not the first, and why the evaluator adds an independent advisory LLM review.
 - **Evidence:** 22 deterministic regression tests replay the failing baseline calls (`tests/integration/test_agent_fixes.py`). Before/after evaluation is in `docs/eval/`.
+
+## ADR-017: A ledger of the retailer's requests; a call cannot end with one unhandled
+
+- **Status:** Accepted, 2026-12-09, after the first holdout (A14) and the user's review.
+- **Context:** In the first holdout, "the last bottles leaked, have the sales officer call me" was handled as a complaint only, and the person request was lost (HO7/en, 2 of 2). The LLM handles one intent per reply well; with two, it can drop one. Blocking one `end_call` outcome would treat the symptom.
+- **Alternatives:**
+  - Prompt only.
+  - An LLM intent classifier on every turn: more calls, and nondeterministic.
+  - Refuse ESCALATED without a person request: the symptom only.
+  - A deterministic ledger of requests, enforced on every closing path.
+- **Decision:** `agent/requests.py` notices requests in each retailer turn, using precise per-language phrase pairs (config):
+  - a person request needs a person word *and* a contact word;
+  - a complaint needs a defect word *and* an earlier-delivery word, or "only N came".
+
+  The ledger (`state.open_requests`) works like this:
+  - It is shown to the LLM every round.
+  - Logging the matching case clears an entry.
+  - Every way of closing checks it (order placed, callback booked, person requested, `end_call`). While a request is open, the outcome is acknowledged without a goodbye and the call stays open.
+  - `end_call` names the open request. On a second attempt the backend logs the request itself, so it is never lost.
+  - A do-not-call still ends the call at once; an open complaint is logged first.
+  - ESCALATED also requires that a person was actually requested.
+- **DNC refinement, the same review:** a permanent opt-out ("never call me", "कभी कॉल मत करना", "ఇంకెప్పుడూ") is honoured at once. Turning down the call back the agent just offered ("no thanks, no need to call again", "ज़रूरत नहीं", "అవసరం లేదు") declines only that callback. "Again" is explicit only when it isn't an answer to that offer. Anything else is clarified once.
+- **Rationale:** Obligations are business state, so the backend should own them, like orders (ADR-016). Strict phrase pairs keep false requests rare, and a false one costs a needless case or person, not a wrong order.
+- **Trade-offs:**
+  - Phrase lists need maintenance per language.
+  - A request phrased outside them is left to the LLM, as before.
+  - A false detection can cause one extra question, or a case for human review.
+- **Evidence:** 34 deterministic tests (`tests/integration/test_agent_fixes.py`, `tests/unit/test_agent_text.py`) cover:
+  - both holdout failures;
+  - person-first and complaint-first orders;
+  - an order with an open complaint;
+  - do-not-call with an open complaint;
+  - the backend fulfilling a skipped request;
+  - paraphrases in Hindi, English and Telugu;
+  - negatives: the retailer's own manager, "sales are slow", read-back corrections, plain re-orders.
+
+  Verification runs are in `docs/eval/`.

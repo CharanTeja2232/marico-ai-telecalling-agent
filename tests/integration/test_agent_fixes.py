@@ -421,3 +421,135 @@ def test_guard_keeps_history_sentences_and_catches_call_back_promises():
     assert claims("మీ చివరి ఆర్డర్ తర్వాత చాలా రోజులు అయింది.") == []
     assert claims("आपका पिछला order 30 दिन पहले हो गया था।") == []
     assert claims("Okay, I will call back on another day.")[0][0] == "callback"
+
+
+# =========================================================================== A14: several requests in one turn
+
+
+def _cases(factory):
+    with factory() as s:
+        return sorted((c.type, c.summary.startswith("Raised by the retailer")) for c in s.scalars(select(m.Case)))
+
+
+def test_complaint_and_person_in_one_turn_both_get_done_before_closing(factory, rules):
+    """First holdout HO7/en#1: only the complaint was logged and end_call(ESCALATED) closed the call."""
+    llm = ScriptedLLM(*IDENTITY, call(("log_case", {"type": "complaint", "summary": "3 bottles leaked"})),
+                      call(("end_call", {"outcome": "ESCALATED"})),
+                      call(("log_case", {"type": "human_request", "summary": "sales officer to call"})))
+    c = start(factory, rules, llm)
+    c.handle("Yes, this is Patel General Store.")
+    out = c.handle("3 Parachute bottles in the last delivery were leaking, please have the sales officer call me.")
+    assert tool_results(factory, c, "end_call")[0]["error"] == "OPEN_REQUESTS"
+    assert _cases(factory) == [("complaint", False), ("human_request", False)]
+    assert c.state.outcome == "ESCALATED" and callbacks(factory)[0][0] == "human"
+    # The retailer speaks English, so the session is English by now: both confirmations were said.
+    assert "complaint is registered" in spoken(out) and "sales representative will call you" in out[-1].text
+
+
+def test_an_ai_callback_for_a_person_request_becomes_a_person_callback(factory, rules):
+    """First holdout HO7/en#2: an AI callback was booked instead of the sales officer."""
+    llm = ScriptedLLM(*IDENTITY, call(("log_case", {"type": "complaint", "summary": "leaking bottles"})),
+                      call(("schedule_callback", {"due_at": "2026-11-20T18:00:00+05:30", "reason": "leaks"})),
+                      call(("log_case", {"type": "human_request", "summary": "sales officer"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("पिछली डिलीवरी में 3 बोतलें लीक थीं, सेल्स ऑफिसर से मेरी बात कराइए, शाम 6 बजे")
+    assert c.state.outcome == "ESCALATED" and _cases(factory) == [("complaint", False), ("human_request", False)]
+    assert callbacks(factory) == [("human", "2026-11-20T12:30:00+00:00", "PENDING")]  # their 6 PM kept
+    assert "शाम 6:00 बजे" in out[-1].text
+
+
+def test_the_backend_records_a_request_the_agent_keeps_skipping(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("log_case", {"type": "complaint", "summary": "damaged"})),
+                      call(("end_call", {"outcome": "DECLINED"})), call(("end_call", {"outcome": "DECLINED"})))
+    c = start(factory, rules, llm)
+    c.handle("Yes, speaking")
+    c.handle("The last Saffola Gold pack that came was damaged. I want your sales representative to phone me.")
+    assert _cases(factory) == [("complaint", False), ("human_request", True)]  # the second one by the system
+    assert c.state.outcome == "ESCALATED" and callbacks(factory)[0][0] == "human"
+
+
+def test_an_order_does_not_close_the_call_over_an_open_complaint(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस"), ("request_readback", {})),
+                      call(("confirm_order", {"cart_version": 1})),
+                      call(("log_case", {"type": "complaint", "summary": "short delivery"})),
+                      call(("end_call", {"outcome": "ORDER_PLACED"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("पिछली बार 8 मंगाए थे पर सिर्फ 5 आए। अभी Parachute 500 ml के 5 पीस भेज दो")
+    out = c.handle("हाँ, कर दो")
+    # The order is confirmed without a goodbye, the complaint is handled, then the call closes.
+    texts = [x.text for x in out]
+    assert orders(factory) == 1 and _cases(factory) == [("complaint", False)] and c.state.outcome == "ORDER_PLACED"
+    assert "दिन शुभ हो" not in texts[0] and "₹880 का ऑर्डर दर्ज" in texts[0]
+    assert "शिकायत दर्ज" in texts[1] and "दिन शुभ हो" in texts[-1]
+
+
+def test_telugu_person_first_then_complaint(factory, rules):
+    te_identity = [call(("confirm_identity", {"status": "confirmed"})), say("సరే, చెప్పండి.")]
+    llm = ScriptedLLM(*te_identity, call(("log_case", {"type": "human_request", "summary": "rep to call"})),
+                      call(("log_case", {"type": "complaint", "summary": "leaks"})),
+                      call(("end_call", {"outcome": "ESCALATED"})))
+    c = start(factory, rules, llm, retailer="R014")
+    c.handle("అవును")
+    out = c.handle("గత డెలివరీలో 2 బాటిళ్లు లీక్ అయ్యాయి, మా సేల్స్ ప్రతినిధి నాకు ఫోన్ చేయాలి")
+    assert _cases(factory) == [("complaint", False), ("human_request", False)] and c.state.outcome == "ESCALATED"
+    assert "ఫిర్యాదు నమోదైంది" in spoken(out) and "సేల్స్ ప్రతినిధి" in out[-1].text
+
+
+def test_do_not_call_with_an_open_complaint_still_records_the_complaint(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "never call"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("पिछली डिलीवरी में पैकेट फटे हुए थे, और मुझे कभी कॉल मत करना")
+    assert c.state.outcome == "DO_NOT_CALL" and _cases(factory) == [("complaint", True)]
+
+
+# =========================================================================== declining a callback is not an opt-out
+
+
+def _offer_then(factory, rules, reply, *after, retailer="R022", opening="हाँ जी"):
+    llm = ScriptedLLM(*IDENTITY, say("कोई बात नहीं। क्या मैं किसी और दिन कॉल करूँ?"),
+                      call(("set_do_not_call", {"reason": reply})), *after)
+    c = start(factory, rules, llm, retailer=retailer)
+    c.handle(opening)
+    c.handle("आज कुछ नहीं चाहिए")
+    c.handle(reply)
+    return c
+
+
+@pytest.mark.parametrize("reply", ["No, thank you, you do not need to call again.",
+                                   "No thanks, no need to call again for this.",
+                                   "नहीं, दोबारा कॉल करने की ज़रूरत नहीं",
+                                   "नहीं जी, रहने दीजिए",
+                                   "వద్దు, మళ్ళీ కాల్ చేయాల్సిన అవసరం లేదు"])
+def test_turning_down_our_callback_offer_is_not_do_not_call(factory, rules, reply):
+    c = _offer_then(factory, rules, reply, call(("end_call", {"outcome": "DECLINED"})))
+    assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "CALLBACK_DECLINED"
+    assert c.state.outcome == "DECLINED"
+    with factory() as s:
+        assert not s.get(m.RetailerPreference, "R022").do_not_call
+
+
+@pytest.mark.parametrize("reply", ["Never call me again.", "Please stop calling this number.",
+                                   "मुझे कभी कॉल मत करना", "आगे से कोई कॉल मत करना",
+                                   "ఇంకెప్పుడూ కాల్ చేయకండి"])
+def test_a_permanent_opt_out_is_honoured_even_after_our_offer(factory, rules, reply):
+    c = _offer_then(factory, rules, reply)
+    assert c.state.outcome == "DO_NOT_CALL"
+    with factory() as s:
+        assert s.get(m.RetailerPreference, "R022").do_not_call
+
+
+@pytest.mark.parametrize("reply", ["Don't call again.", "दोबारा कॉल मत करना", "మళ్ళీ కాల్ చేయకండి"])
+def test_a_bare_dont_call_again_after_our_offer_is_clarified_once(factory, rules, reply):
+    c = _offer_then(factory, rules, reply, say("क्या हम आगे से बिल्कुल कॉल न करें?"))
+    assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "DNC_UNCLEAR" and c.state.stage != "ENDED"
+
+
+def test_dont_call_me_again_without_an_offer_is_explicit(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "asked"})))
+    c = start(factory, rules, llm)
+    c.handle("Yes, speaking")
+    c.handle("Don't call me again, I order from the distributor directly.")
+    assert c.state.outcome == "DO_NOT_CALL"

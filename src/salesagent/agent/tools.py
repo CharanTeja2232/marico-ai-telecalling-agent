@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from salesagent.agent import templates
+from salesagent.agent import requests, templates
 from salesagent.agent.confirmation import MeaningJudge, _has_any, judge_reply, words_check
 from salesagent.agent.numbers import numbers_in
 from salesagent.agent.stages import allowed_tools
@@ -118,6 +118,9 @@ def openai_tools(names: list[str]) -> list[dict]:
     return [{"type": "function", "function": {"name": n, **SCHEMAS[n]}} for n in names]
 
 
+_CALL = re.compile(r"call|कॉल|फ़ोन|फोन|కాల్|ఫోన్", re.I)
+
+
 def _starts_with_no(text: str) -> bool:
     first = re.split(r"[\s,.!?।]+", (text or "").strip().lower(), maxsplit=1)[0]
     return first in {w.lower() for w in templates.words("decline")}
@@ -165,11 +168,37 @@ class ToolExecutor:
         effects.setdefault("say", []).append(text)
         return text
 
-    def _finish(self, s, effects: dict, outcome: str, text: str) -> None:
-        """End the call with a final, backend-authorised sentence."""
+    def _finish(self, s, effects: dict, outcome: str, text: str, *, ack: str | None = None) -> str | None:
+        """End the call with a final, backend-authorised sentence, unless the retailer raised a request
+        that is still open (A14): then only `ack` is said, the call stays open, and the returned note
+        tells the LLM what is left. A do-not-call ends regardless; an open complaint is logged first."""
+        pending = self._pending()
+        if pending and outcome != "DO_NOT_CALL":
+            if ack:
+                effects.setdefault("say", []).append(ack)
+            self.state.stage = "CLOSE"
+            return (f"Said to the retailer: '{ack}'. The call is not over: the retailer also asked for "
+                    f"{requests.describe(pending)}. Do that now (the system confirms it to them), then call end_call.")
+        if outcome == "DO_NOT_CALL":
+            self._fulfil_pending(s, [k for k in pending if k == "complaint"])
+            self.state.open_requests.clear()  # they want no calls: a person callback would contradict that
         call = sessions.end_session(s, self.session_id, outcome, self.clock())
         self.state.outcome, self.state.stage = call.outcome, "ENDED"
         effects["speak"], effects["end"] = text, True
+        return None
+
+    def _pending(self) -> list[str]:
+        return [k for k in requests.KINDS if k in self.state.open_requests and not self.state.flags.get(k)]
+
+    def _fulfil_pending(self, s, kinds: list[str]) -> list[str]:
+        """The backend handles requests itself rather than let the call end without them (A14)."""
+        for kind in kinds:
+            words = self.state.open_requests.pop(kind, "")
+            cases.log_case(s, session_id=self.session_id, retailer_id=self.retailer_id, case_type=kind,
+                           summary=f"Raised by the retailer (logged by the system at the end of the call): {words}",
+                           verified_party=self.state.identity_confirmed, now=self.clock(), rules=self.rules)
+            self.state.flags[kind] = True
+        return kinds
 
     def _when(self, due: dt.datetime) -> str:
         return templates.when(self.state.language, due, self.clock())
@@ -406,9 +435,11 @@ class ToolExecutor:
                 st.readback, st.stage = None, "ORDER"
             raise
         st.order_id, st.order_value_inr = str(order.order_id), str(order.order_value_inr)
-        self._finish(s, effects, "ORDER_PLACED", templates.closing(st.language, "ORDER_PLACED", order.order_value_inr))
+        note = self._finish(s, effects, "ORDER_PLACED",
+                            templates.closing(st.language, "ORDER_PLACED", order.order_value_inr),
+                            ack=templates.say(st.language, "ack_order", value=templates.inr(order.order_value_inr)))
         return {"ok": True, "order_id": st.order_id, "order_value_inr": st.order_value_inr,
-                "note": "Order placed; the confirmation was spoken and the call has ended."}
+                "note": note or "Order placed; the confirmation was spoken and the call has ended."}
 
     def _hand_over_unconfirmed(self, s, effects) -> dict:
         """F8: after repeated unclear answers to the same read-back, stop asking. A person calls to
@@ -421,6 +452,7 @@ class ToolExecutor:
                        sku_ids=sorted(st.cart.lines), verified_party=st.identity_confirmed, now=self.clock(),
                        rules=self.rules)
         st.flags["human_request"] = True
+        self._fulfil_pending(s, self._pending())
         cb = cases.pending_callback(s, self.session_id)
         self._finish(s, effects, "ESCALATED",
                      templates.say(st.language, "closing_unconfirmed", when=self._when(cb.due_at)))
@@ -447,9 +479,10 @@ class ToolExecutor:
             said = self._say(effects, "ack_callback", when=self._when(cb.due_at))
             result["note"] = f"Said to the retailer: '{said}'. Finish the current order: read it back and get a yes."
         else:
-            self._finish(s, effects, "CALLBACK_SCHEDULED",
-                         templates.say(self.state.language, "closing_callback", when=self._when(cb.due_at)))
-            result["note"] = "The time was confirmed to the retailer and the call has ended."
+            lang, when = self.state.language, self._when(cb.due_at)
+            note = self._finish(s, effects, "CALLBACK_SCHEDULED", templates.say(lang, "closing_callback", when=when),
+                                ack=templates.say(lang, "ack_callback", when=when))
+            result["note"] = note or "The time was confirmed to the retailer and the call has ended."
         return result
 
     def _log_case(self, s, effects, type: str, summary: str, sku_ids: list[str] | None = None):
@@ -458,13 +491,16 @@ class ToolExecutor:
                               summary=summary, sku_ids=sku_ids, verified_party=self.state.identity_confirmed,
                               now=self.clock(), rules=self.rules)
         self.state.flags[type] = True
+        self.state.open_requests.pop(type, None)  # A14: this request is handled
         result = {"ok": True, "case_id": case.id, "needs_human": case.needs_human}
         if type == "human_request":
             cb = cases.pending_callback(s, self.session_id)
             if not self.state.cart.lines or self.state.order_id:
-                self._finish(s, effects, "ESCALATED",
-                             templates.say(self.state.language, "closing_human", when=self._when(cb.due_at)))
-                result["note"] = "A person will call back; this was told to the retailer and the call has ended."
+                lang, when = self.state.language, self._when(cb.due_at)
+                note = self._finish(s, effects, "ESCALATED", templates.say(lang, "closing_human", when=when),
+                                    ack=templates.say(lang, "ack_human", when=when))
+                result["note"] = note or ("A person will call back; this was told to the retailer and the call has "
+                                          "ended.")
                 return result
             said = self._say(effects, "ack_human", when=self._when(cb.due_at))
         elif first:
@@ -475,10 +511,19 @@ class ToolExecutor:
         return result
 
     def _set_do_not_call(self, s, effects, reason: str):
-        """D1: an explicit request ("don't call me again") is honoured at once; an ambiguous one
-        ("don't call back") is clarified once, then honoured if repeated."""
-        said = self.state.last_user_text
-        explicit = _has_any(said, templates.words("dnc_explicit"))
+        """D1, refined: a permanent opt-out ("never call me", "कभी कॉल मत करना") is honoured at once.
+        Turning down the call back we just offered ("no thanks, no need to call again") is not an
+        opt-out: only that callback is declined. "Again" is explicit when it isn't an answer to our
+        offer. Anything else is clarified once, and a "no" to the clarification is respected."""
+        st = self.state
+        said = st.last_user_text
+        permanent = _has_any(said, templates.words("dnc_permanent"))
+        offered = "?" in st.last_agent_text and bool(_CALL.search(st.last_agent_text))
+        if not permanent and offered and _has_any(said, templates.words("callback_decline")):
+            st.flags["callback_offered"] = True
+            raise DomainError("CALLBACK_DECLINED", "They turned down the call back you just offered, not all future "
+                                                   "calls. Do not set do-not-call; end the call with DECLINED.")
+        explicit = permanent or (bool(_has_any(said, templates.words("dnc_again"))) and not offered)
         if not explicit and not self.state.flags.get("dnc_clarify_asked"):
             self.state.flags["dnc_clarify_asked"] = True
             raise DomainError("DNC_UNCLEAR", "It is not clear they never want to be called. Ask once, briefly: "
@@ -518,6 +563,21 @@ class ToolExecutor:
         if outcome == "CALLBACK_SCHEDULED" and not st.callback_at:
             raise DomainError("OUTCOME_MISMATCH", "No callback is booked. Ask which day and time suits them, then "
                                                   "call schedule_callback; the system confirms the time.")
+        pending = self._pending()
+        if pending and outcome != "WRONG_PARTY":
+            # A14: the call does not end with a request unhandled. First the LLM is told; if it tries to
+            # end again, the backend records the request itself so nothing is lost.
+            if not st.flags.get("requests_reminded"):
+                st.flags["requests_reminded"] = True
+                raise DomainError("OPEN_REQUESTS", f"Not yet: the retailer also asked for {requests.describe(pending)}."
+                                                   " Do that first; the system confirms it to them.", open=pending)
+            self._fulfil_pending(s, pending)
+            if "human_request" in pending and outcome in ("DECLINED", "CALLBACK_SCHEDULED"):
+                outcome = "ESCALATED"
+        if outcome == "ESCALATED" and not st.flags.get("human_request"):
+            raise DomainError("OUTCOME_MISMATCH", "Nobody has been asked to call them. If they want a person, call "
+                                                  "log_case human_request; otherwise end with the outcome that "
+                                                  "happened.")
         if outcome == "DECLINED" and not any(st.flags.get(f) for f in ("callback_offered", "callback", "do_not_call",
                                                                         "wrong_party")):
             # F4: offer a call another day once before giving up ("not today" is not "never").

@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from salesagent.agent import guards, prompts, templates
+from salesagent.agent import guards, prompts, requests, templates
 from salesagent.agent.confirmation import MeaningJudge, _has_any
 from salesagent.agent.language import counts_as_vote, detect_text_language, next_language
 from salesagent.agent.llm import LLMClient
@@ -309,6 +309,10 @@ class Conversation:
             declined |= (named or set(st.last_offered)) - wanted - self._names_in_cart()
         st.declined = sorted(declined)
         st.retailer_named = sorted(set(st.retailer_named) | named_all)
+        for kind, words in requests.detect(text).items():
+            if not st.flags.get(kind):  # not already handled in this call
+                st.open_requests.setdefault(kind, words)
+                self._event("request", {"kind": kind, "text": words})
 
     def _track_agent(self, out: list[Say]) -> None:
         st = self.state

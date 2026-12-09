@@ -13,7 +13,7 @@ from salesagent.domain.cart import Quote
 
 # Bump on any change to the rules text or the prompt's structure. Evaluation runs record it,
 # alongside a hash of this file, so results can be tied to the exact prompt.
-PROMPT_VERSION = "5.1"  # 5.0 + never state a box size (regression R2) (2026-12-09)
+PROMPT_VERSION = "5.2"  # 5.1 + several requests in one turn; open requests listed (A14) (2026-12-09)
 
 RULES = """You are an AI voice assistant calling a kirana retailer on behalf of their Marico distributor \
 to take a replenishment order.
@@ -42,12 +42,16 @@ the retailer to say the quantity again, naming the product.
 Complaint about an earlier order: log_case complaint. Discount request: log_case discount_request. Competitor offers \
 or market news: log_case market_insight. Handle these first, even if they also say they need nothing today. Never \
 call again: set_do_not_call. Asks for another language: set_language.
+- One turn can carry several requests, for example a complaint AND a request for a person to call. Handle each one \
+with its own tool call (log_case complaint, log_case human_request); the call cannot end while one is open.
 - If the retailer is busy, complains or declines, do not suggest any product in that reply.
 - If the retailer says they need nothing today, do not name any product. Before ending, offer once to call back \
 another day; then call end_call with the outcome.
 - To finish, call end_call with the outcome. The goodbye is spoken automatically; never say goodbye yourself."""
 
 LANGUAGE = "LANGUAGE: reply only in {name}. {script_note}"
+_REQUEST_NAMES = {"complaint": "a complaint: call log_case complaint",
+                  "human_request": "a person to call them: call log_case human_request"}
 LANGUAGE_SWITCHED = (" The retailer now speaks {name}. Your earlier replies in this call may be in another language; "
                      "from now on use {name} only.")
 
@@ -83,8 +87,13 @@ def system_prompt(state: CallState, *, brief: dict, products: list[dict], quote:
     # The language instruction goes last: the model follows the language of its history, so a
     # switch stated once at the top was ignored (Phase 5 baseline A2: 50 calls in Hindi in an
     # English session).
+    pending = [k for k in state.open_requests if not state.flags.get(k)]
+    open_note = ""
+    if pending:
+        heard = "; ".join(f"{_REQUEST_NAMES[k]} (they said: \"{state.open_requests[k]}\")" for k in pending)
+        open_note = f"\n\nOPEN REQUESTS, not handled yet: {heard}. Handle them now, before anything else."
     return head + _stage(state, brief=brief, products=products, quote=quote, max_pitches=max_pitches) + \
-        "\n\n" + language
+        open_note + "\n\n" + language
 
 
 def _stage(state: CallState, *, brief: dict, products: list[dict], quote: Quote | None, max_pitches: int) -> str:
@@ -112,7 +121,7 @@ def _stage(state: CallState, *, brief: dict, products: list[dict], quote: Quote 
                          "call set_cart_item. If they ask to hear it again, call request_readback. If unclear, ask "
                          "whether to place it, yes or no.")
         return "\n".join(parts)
-    return "\n\nStage: CLOSE. Call end_call with the outcome now."
+    return "\n\nStage: CLOSE. Handle any open request first; then call end_call with the outcome."
 
 
 def _suggestions(state: CallState, brief: dict, max_pitches: int) -> list[str]:
