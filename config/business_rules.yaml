@@ -48,3 +48,12 @@ calling:
 oms:
   retry_backoff_seconds: [30, 120, 600, 1800, 7200]
   max_attempts: 6
+
+voice:                          # the voice bridge (Phase 6, ADR-018); starting values, tuned live
+  echo_min_overlap: 0.6         # a turn that began while the bot spoke, with this share of its words in what
+                                # the bot was saying, is the bot hearing itself (Phase 0 L2) and is dropped
+  echo_tail_s: 0.0              # speech starting this soon after the bot stopped still counts as "while it spoke";
+                                # 0 because Pipecat already reports the bot stopped 0.35 s after its last audio
+  duplicate_window_s: 3.0       # the same words again this soon, with no reply in between, are a duplicate
+  empty_turn_wait_s: 0.5        # a turn with no words that cut the bot off: resume what was cut after this
+  end_timeout_s: 20             # end the pipeline this long after the closing even if playback is never reported

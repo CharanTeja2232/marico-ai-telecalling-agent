@@ -92,6 +92,15 @@ class OmsRules(BaseModel):
     max_attempts: int
 
 
+class VoiceRules(BaseModel):
+    """Voice bridge thresholds (Phase 6, ADR-018). Starting values; tuned from live measurements."""
+    echo_min_overlap: float
+    echo_tail_s: float
+    duplicate_window_s: float
+    empty_turn_wait_s: float
+    end_timeout_s: float
+
+
 class BusinessRules(BaseModel):
     as_of_date: dt.date
     rules_version: str
@@ -104,6 +113,7 @@ class BusinessRules(BaseModel):
     conversation: ConversationRules
     calling: CallingRules
     oms: OmsRules
+    voice: VoiceRules
 
 
 def load_business_rules(path: Path) -> BusinessRules:

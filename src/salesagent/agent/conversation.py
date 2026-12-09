@@ -51,6 +51,9 @@ CALL_WORDS = re.compile(r"call|कॉल|फ़ोन|फोन|కాల్|ఫ
 class Say:
     text: str
     source: str  # "llm" or "template"
+    # Set on the read-back only: (cart version, turn index) identifies this read-back, so the voice
+    # bridge can report whether *its* audio was heard in full (readback_played).
+    readback: tuple[int, int] | None = None
 
 
 class Conversation:
@@ -67,6 +70,7 @@ class Conversation:
         self._seq = 0
         self._version = 0
         self._lock = threading.Lock()  # one turn at a time per call (§9a)
+        self.timing: dict = {}  # where the last turn's time went (voice latency breakdown)
         self.tools = ToolExecutor(factory=factory, rules=rules, state=state, session_id=session_id,
                                   retailer_id=retailer_id, distributor_id=distributor_id, mode=mode, judge=judge,
                                   clock=clock)
@@ -106,6 +110,8 @@ class Conversation:
         with self._lock:
             if self.state.stage == "ENDED" or not text.strip():  # blank turns are not turns (review P7)
                 return []
+            started = time.monotonic()
+            self.timing = {"llm_ms": 0, "llm_rounds": 0, "tools_ms": 0, "rewrite_ms": 0}
             detected = language or detect_text_language(text)
             self.state.user_turns.append(Turn(text=text, language=detected))
             self._event("user", {"text": text, "language": detected})
@@ -117,6 +123,7 @@ class Conversation:
                 self.state.last_agent_text = " ".join(say.text for say in out)
             self._track_agent(out)
             self._save()
+            self.timing["total_ms"] = _ms(started)
             return out
 
     def _apply_language_policy(self, text: str, detected: str | None) -> None:
@@ -135,8 +142,11 @@ class Conversation:
         for _ in range(self.MAX_STEPS):
             stage_before = self.state.stage
             names = allowed_tools(self.state.stage)
+            started = time.monotonic()
             resp = self.llm.complete([{"role": "system", "content": self._prompt()}] + self.messages,
                                      tools=openai_tools(names) if names else None)
+            self.timing["llm_ms"] = self.timing.get("llm_ms", 0) + _ms(started)
+            self.timing["llm_rounds"] = self.timing.get("llm_rounds", 0) + 1
             if not resp.tool_calls:
                 text, removed = self._vet(resp.text, [x.text for x in out if x.source == "template"])
                 self.messages.append({"role": "assistant", "content": text})
@@ -158,7 +168,9 @@ class Conversation:
                 if spoken is not None:  # a template was spoken: later calls in the same response are void
                     result = {"ok": False, "error": "SKIPPED", "message": "Wait for the retailer's answer."}
                 else:
+                    started = time.monotonic()
                     result, effects = self.tools.run(call.name, call.args)
+                    self.timing["tools_ms"] = self.timing.get("tools_ms", 0) + _ms(started)
                     spoken = effects.get("speak")
                     said += effects.get("say", [])
                     if "language" in effects:
@@ -190,7 +202,9 @@ class Conversation:
                 out.append(Say(text, "template"))
                 self._event("agent", {"text": text, "source": "template"})
             if spoken is not None:
-                out.append(Say(spoken, "template"))
+                rb = self.state.readback
+                key = (rb.version, rb.turn_index) if rb and rb.text == spoken and rb.status == "pending" else None
+                out.append(Say(spoken, "template", readback=key))
                 self.messages.append({"role": "assistant", "content": spoken})
                 self._event("agent", {"text": spoken, "source": "template"})
                 return out
@@ -204,6 +218,49 @@ class Conversation:
             self.messages.append({"role": "assistant", "content": text})
             self._event("agent", {"text": text, "source": "template"})
         return out
+
+    # ------------------------------------------------------------------ voice: what was actually heard
+
+    def readback_played(self, key: tuple[int, int], completed: bool) -> bool:
+        """The voice bridge reports whether a read-back's audio played to the end without being
+        interrupted (build-plan §5: a read-back counts only once heard in full). Only the read-back
+        that `key` names is changed, so a late report about an earlier read-back can never complete a
+        newer one. An interrupted read-back can still complete: the bridge replays it in full when
+        what cut it off turns out not to be the retailer (echo, noise)."""
+        with self._lock:
+            rb = self.state.readback
+            if rb is None or (rb.version, rb.turn_index) != tuple(key):
+                return False
+            if completed and rb.status in ("pending", "interrupted"):
+                rb.status = "completed"
+            elif not completed and rb.status == "pending":
+                rb.status = "interrupted"
+            else:
+                return False
+            self._event("readback", {"status": rb.status, "version": rb.version})
+            self._save()
+            return True
+
+    def record(self, kind: str, payload: dict, latency_ms: int | None = None) -> None:
+        """An event from outside the turn loop (voice: latency, dropped transcripts, interruptions)."""
+        with self._lock:
+            self._event(kind, payload, latency_ms=latency_ms)
+            self._save()
+
+    def hang_up(self) -> None:
+        """The line dropped before the call ended. Requests the retailer raised are still logged
+        (ADR-017), and the call ends as DROPPED, or as ORDER_PLACED if an order was committed."""
+        with self._lock:
+            if self.state.stage == "ENDED":
+                return
+            with self.factory.begin() as s:
+                logged = self.tools._fulfil_pending(s, self.tools._pending())
+                call = sessions.end_session(s, self.session_id, "DROPPED", self.clock())
+                outcome = call.outcome
+            self._event("stage", {"from": self.state.stage, "to": "ENDED"})
+            self.state.stage, self.state.outcome = "ENDED", outcome
+            self._event("hang_up", {"outcome": outcome, "logged_requests": logged})
+            self._save()
 
     # ------------------------------------------------------------------ what gets spoken
 
@@ -296,8 +353,8 @@ class Conversation:
             ok = bool(new) and detect_text_language(new) in (target, None)
         except Exception:  # noqa: BLE001 - fall back to the original text
             new, ok = "", False
-        self._event("language_retry", {"from": spoken, "to": target, "ok": ok,
-                                       "latency_ms": int((time.monotonic() - started) * 1000)})
+        self._event("language_retry", {"from": spoken, "to": target, "ok": ok, "latency_ms": _ms(started)})
+        self.timing["rewrite_ms"] = self.timing.get("rewrite_ms", 0) + _ms(started)
         return new if ok else text
 
     def _correction(self, removed: list[tuple[str, str]]) -> str | None:
@@ -371,9 +428,9 @@ class Conversation:
 
     # ------------------------------------------------------------------ persistence
 
-    def _event(self, kind: str, payload: dict) -> None:
+    def _event(self, kind: str, payload: dict, latency_ms: int | None = None) -> None:
         self._seq += 1
-        self._events.append({"session_id": self.session_id, "seq": self._seq, "type": kind,
+        self._events.append({"session_id": self.session_id, "seq": self._seq, "type": kind, "latency_ms": latency_ms,
                              "payload": json.loads(json.dumps(payload, default=str, ensure_ascii=False))})
 
     def _save(self) -> None:
@@ -384,3 +441,7 @@ class Conversation:
             if self._events:
                 s.execute(insert(m.CallEvent), self._events)
         self._events = []
+
+
+def _ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
