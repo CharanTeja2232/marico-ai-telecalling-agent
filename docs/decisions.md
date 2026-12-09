@@ -297,3 +297,44 @@ Each record states the context, the alternatives considered, the decision, why, 
   - `manifest.json` and `results.jsonl` are made read-only when the run ends.
 - **Budget guard.** Sarvam's published prices disagree, so the runner estimates spend at the highest published price (`config/eval_pricing.yaml`) and stops before a run's budget would be exceeded.
 - **Holdout.** Eight holdout scenarios (`eval/holdout.py`) were committed before the baseline was triaged and before any fix was designed. They are not run until the fixes are done.
+
+## ADR-016: The backend says every consequential outcome; the LLM only converses
+
+- **Status:** Accepted, 2026-12-09, after the Phase 5 baseline and the user's review (decisions D1–D4).
+- **Context:** In the 168-call baseline, every data-side guard held: stock, prices, read-back before order, outcome checks. But the agent's *words* were wrong:
+  - 17 calls told the retailer an order was placed or confirmed before it was, 3 of them with no order at all;
+  - 3 calls said a complaint was noted when nothing was logged;
+  - 14 calls booked a sales rep for a plain "call me later".
+
+  Prompt rules forbade all of this. A rule in a prompt can make a failure less likely; it can't make it impossible (ADR-014's lesson again, now for outcomes).
+- **Alternatives:**
+  - Stronger prompts.
+  - An output filter only: keyword patterns that block claims.
+  - Moving consequential speech into the backend.
+- **Decision:** The tool that records an outcome also says it, from a reviewed template per language:
+  - order placed (amount, sent to the distributor; the call ends);
+  - callback booked (the day and time; the call ends if nothing else is pending);
+  - a person will call (ESCALATED);
+  - complaint, discount request or market information noted (the turn continues);
+  - do-not-call (the call ends).
+
+  Supporting rules:
+  - LLM text written in the same response as a tool call is spoken only if every tool in that response succeeded and none spoke a template.
+  - Trying to place or close an order without a valid read-back makes the backend read the current order back.
+  - The LLM no longer chooses a callback's assignee. Its callbacks are the AI's; a person is reached only through `log_case(human_request)`.
+  - A keyword guard (`agent/guards.py`) is the last net: it removes a claimed outcome the system has not recorded and asks the LLM once to correct. It is kept separate from the evaluator's patterns.
+
+  Other deterministic gates added with this change:
+  - a decline gate: one callback offer before DECLINED;
+  - a confirmation loop breaker: a person after 3 unclear answers;
+  - PACK_NOT_STATED and QUANTITY_NOT_STATED, which accept answers to the agent's own clarifying questions;
+  - a do-not-call clarification when the request is ambiguous (D1);
+  - a pitch cap of 2 and decline tracking, which shape what the LLM can see (D3);
+  - one language rewrite, with its latency measured (D4).
+- **Rationale:** Structural guarantees for the sentences that carry legal or commercial weight, at no latency cost (templates need no LLM call). The LLM keeps what it is good at: understanding the retailer and conversing.
+- **Trade-offs:**
+  - Less variety in confirmations.
+  - Every enabled language needs its templates written and reviewed.
+  - The call ends right after an order is placed. A retailer who wants to add something must be called back. Accepted, because a post-commit change would need a new order and read-back anyway.
+  - The keyword guard can miss phrasings. That is why it is the last line, not the first, and why the evaluator adds an independent advisory LLM review.
+- **Evidence:** 22 deterministic regression tests replay the failing baseline calls (`tests/integration/test_agent_fixes.py`). Before/after evaluation is in `docs/eval/`.

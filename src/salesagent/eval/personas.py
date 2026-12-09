@@ -256,7 +256,7 @@ SCENARIOS: list[Scenario] = [
         {"order": {"P001": 10, "P006": 2}, "outcome": {"ORDER_PLACED"}, "language_end": "en-IN",
          "language_seen": ["en-IN"]},
         overrides={"en": {"expect": {"language_end": "hi-IN", "language_seen": ["en-IN", "hi-IN"]}}},
-        switches_language=True, switch_at={"hi": 2, "en": 2},
+        switches_language=True, switch_at={"hi": 2, "en": 3},  # en: two English turns first, so the switch can happen
     ),
     Scenario(
         "S2", "Out-of-stock product", "Inventory integration", "R047",

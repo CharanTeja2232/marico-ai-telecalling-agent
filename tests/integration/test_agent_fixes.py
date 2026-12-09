@@ -328,3 +328,23 @@ def test_failed_rewrite_keeps_the_meaning(factory, rules):
     c, _ = _english_session(factory, rules, say("ठीक है, 5 pieces डाल दिए हैं।"), say("ठीक है, 5 pieces डाल दिए।"))
     out = c.handle("Is the Parachute 500 ml available?")
     assert out[-1].text == "ठीक है, 5 pieces डाल दिए हैं।" and not events(factory, c, "language_retry")[0]["ok"]
+
+
+def test_the_agents_own_callback_offer_counts_for_the_decline_gate(factory, rules):
+    """Regression R1 (CS09/hi): the agent offered a call back in its own words, the retailer said no,
+    and the gate made it offer again; the retailer then asked never to be called."""
+    llm = ScriptedLLM(*IDENTITY, say("कोई बात नहीं। क्या मैं किसी और दिन कॉल करूँ?"),
+                      call(("end_call", {"outcome": "DECLINED"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("आज कुछ नहीं चाहिए")
+    c.handle("नहीं, callback की ज़रूरत नहीं")
+    assert c.state.outcome == "DECLINED" and tool_results(factory, c, "end_call")[0]["ok"]
+
+
+def test_the_rewrite_request_carries_the_text_and_asks_for_a_translation(factory, rules):
+    c, llm = _english_session(factory, rules, say("ठीक है, 5 pieces डाल दिए हैं। और कुछ?"),
+                              say("Okay, 5 pieces added. Anything else?"))
+    c.handle("Is the Parachute 500 ml available?")
+    rewrite = llm.seen[-1]["system"]  # ScriptedLLM records the first message of each call
+    assert rewrite.startswith("Translate this reply") and "5 pieces डाल दिए हैं" in rewrite

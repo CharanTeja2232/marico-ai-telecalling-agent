@@ -44,6 +44,8 @@ from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES
 from salesagent.recommend.brief import build_brief, store_brief
 
+CALL_WORDS = re.compile(r"call|कॉल|फ़ोन|फोन|కాల్|ఫోన్", re.I)
+
 
 @dataclass
 class Say:
@@ -205,8 +207,12 @@ class Conversation:
 
     # ------------------------------------------------------------------ what gets spoken
 
-    REWRITE = ("Rewrite this reply from a phone call in {language}. {note} Keep the meaning, every number, product "
-               "name and question exactly. Reply with the rewritten words only.")
+    # Measured 2026-12-09: "rewrite in {language}" left Hinglish about half the time; this prompt, as a
+    # single user message, gave the target language 20/20 across English, Hindi and Telugu.
+    REWRITE = ("Translate this reply from a phone call into {language}. {note} Every word of your answer must be in "
+               "{language}: no words or letters from any other language. Keep product names (such as Saffola Gold 1 "
+               "litre), numbers and prices exactly, and keep it a question if it is one. Answer with the translation "
+               "only.\n\nReply: {text}")
 
     def _vet(self, text: str) -> tuple[str, list[tuple[str, str]]]:
         """Remove claims the system hasn't recorded, then make sure the rest is in the session language."""
@@ -233,9 +239,8 @@ class Conversation:
         cfg = templates.lang(target)
         started = time.monotonic()
         try:
-            new = (self.llm.complete([{"role": "system", "content": self.REWRITE.format(
-                language=cfg["name"], note=cfg["script_note"])}, {"role": "user", "content": text}], tools=None).text
-                   or "").strip()
+            new = (self.llm.complete([{"role": "user", "content": self.REWRITE.format(
+                language=cfg["name"], note=cfg["script_note"], text=text)}], tools=None).text or "").strip()
             ok = bool(new) and detect_text_language(new) in (target, None)
         except Exception:  # noqa: BLE001 - fall back to the original text
             new, ok = "", False
@@ -292,6 +297,10 @@ class Conversation:
                     st.pitched.append(name)
             if "?" in say.text:
                 offered |= mentioned_products(say.text) - set(st.retailer_named) - self._names_in_cart()
+                if CALL_WORDS.search(say.text):
+                    # The agent asked about calling back: the decline gate must not make it ask again
+                    # (regression R1: a second offer pushed CS09's retailer into "no more calls").
+                    st.flags["callback_offered"] = True
         st.last_offered = sorted(offered)
 
     def _prompt(self) -> str:
