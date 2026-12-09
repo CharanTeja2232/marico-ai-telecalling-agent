@@ -66,6 +66,10 @@ STEPS = {
               call(item("P005", 6, "piece", "Parachute Advansed Aloe Vera 200 ml 6 పీసులు")),
               say("సరే, నోట్ చేశాను. ఇంకా ఏమైనా?"),
               call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), RB, confirm(3)],
+    "R1-hi": [ID, say("जी, आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। क्या अभी उसके 6 पीस चाहिए?"),
+              call(item("P007", 2, "5 litre pack", "2 पीस")), say("ठीक है, 2 पीस। और कुछ?"),
+              call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")), say("जी।"),
+              RB, confirm(2), confirm(2)],
     "S6-te": [ID, say("ధన్యవాదాలు! ఈరోజు ఆర్డర్ ఇస్తారా?"),
               say("పరవాలేదు. రేపు మళ్ళీ కాల్ చేయమంటారా?"),
               call(("schedule_callback", {"due_at": "2026-11-21T11:00:00+05:30", "reason": "owner away today"}))],
@@ -92,7 +96,7 @@ def rehearse(factory, rules, live, *, audio_s=0.3, gap=1.4, barge_after=0.25):
 
 def test_every_live_call_has_a_rehearsal_and_the_matrix_is_two_calls_per_language():
     assert set(STEPS) == set(BY_CALL)
-    scenario_calls = [c for c in MATRIX if c.scenario]
+    scenario_calls = [c for c in MATRIX if c.scenario and not c.id.startswith("R1")]
     assert sorted(c.scenario for c in scenario_calls) == ["S1", "S2", "S3", "S4", "S5", "S6"]
     assert sorted(c.language for c in scenario_calls) == ["en", "en", "hi", "hi", "te", "te"]
 
@@ -100,8 +104,8 @@ def test_every_live_call_has_a_rehearsal_and_the_matrix_is_two_calls_per_languag
 @pytest.mark.parametrize("call_id", [c.id for c in MATRIX])
 def test_the_live_script_passes_offline(call_id, factory, rules):
     live = BY_CALL[call_id]
-    conv, bridge = rehearse(factory, rules, live, audio_s=1.0 if call_id == "A0-hi" else 0.3,
-                            gap=2.6 if call_id == "A0-hi" else 1.4)
+    barge = call_id in ("A0-hi", "R1-hi")
+    conv, bridge = rehearse(factory, rules, live, audio_s=1.0 if barge else 0.3, gap=2.6 if barge else 1.4)
     card = score(factory, live, conv.session_id)
     assert card["passed"], render(card)
     assert all(x["wer"] == 0.0 and x["numbers_ok"] for x in card["stt"])  # the fake STT hears the script exactly

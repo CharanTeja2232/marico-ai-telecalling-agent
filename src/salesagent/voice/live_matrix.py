@@ -115,6 +115,22 @@ MATRIX: list[LiveCall] = [
         cue={2: "only after the agent offers to call back"},
     ),
 ]
-# R1 (reserve) is not scripted in advance: it repeats whichever call a business-critical fix touched.
+# R1 (reserve) repeats the call a business-critical fix touched. Live A0 found that a quantity answering the
+# agent's pitch was refused (fixed: ToolExecutor._answers_offer), and never reached its read-back, so R1 is A0
+# with one extra line that exercises the fix.
+MATRIX.append(LiveCall(
+    "R1-hi", "Regression for the A0 fix: a quantity answers the pitch; then the A0 read-back barge-in", "R022", "hi",
+    [("हाँ जी, नेशनल स्टोर्स से बोल रहा हूँ।", HI),
+     ("2 पीस चाहिए।", HI),
+     ("Parachute 500 ml के 5 पीस भी भेज दीजिए।", HI),
+     ("बस, और कुछ नहीं चाहिए।", HI),
+     ("हाँ हाँ, ठीक है।", HI),
+     ("हाँ, ऑर्डर प्लेस कर दीजिए।", HI)],
+    {"order": {"P007": 2, "P001": 5}, "outcome": {"ORDER_PLACED"}},
+    cue={1: "right after the agent suggests Saffola Gold 5 litre with a quantity",
+         4: "while the read-back is still playing, right after you hear the first product",
+         5: "after the order has been read out again in full"},
+    voice={"readback_interrupted": True},
+))
 
 BY_CALL = {c.id: c for c in MATRIX}
