@@ -46,6 +46,7 @@ class Budget:
     llm_worst_case_inr: float
     tax_multiplier: float
     ledger: Path
+    demo_reserve_inr: float = 0.0
 
 
 def load_prices(path: Path = ROOT / "config" / "eval_pricing.yaml") -> Prices:
@@ -140,14 +141,36 @@ def spent(rows: list[dict], budget: Budget) -> dict:
     return {"metered_inr": metered, "dashboard_inr": dashboard, "used_inr": max(metered, dashboard or 0.0)}
 
 
-def gate(prices: Prices, budget: Budget) -> tuple[bool, str]:
-    s = spent(read_ledger(budget.ledger), budget)
+def limit(budget: Budget, demo: bool) -> float:
+    """What a call may push total spend up to: validation stops short of the protected demo reserve."""
+    return budget.cap_inr if demo else round(budget.cap_inr - budget.demo_reserve_inr, 2)
+
+
+def demo_calls_admitted(left: float, worst: float, per_call: float) -> int:
+    """How many calls in a row the gate admits with `left` under the cap, each needing `worst` free to
+    start and actually costing `per_call`."""
+    n = 0
+    while left >= worst and per_call > 0 and n < 100:
+        left, n = left - per_call, n + 1
+    return n
+
+
+def gate(prices: Prices, budget: Budget, demo: bool = False) -> tuple[bool, str]:
+    rows = read_ledger(budget.ledger)
+    s = spent(rows, budget)
     worst = worst_case_call(prices, budget)
-    left = round(budget.cap_inr - s["used_inr"], 2)
+    left = round(limit(budget, demo) - s["used_inr"], 2)
     dash = f"₹{s['dashboard_inr']:.2f}" if s["dashboard_inr"] is not None else "not read yet"
+    calls = [r["cost"]["total_inr"] for r in rows if r.get("type") == "call"]
+    per_call = round(sum(calls) / len(calls), 2) if calls else 3.6  # 3.6: the matrix's pre-call estimate
+    demo_left = round(budget.cap_inr - s["used_inr"], 2)
     msg = (f"Spent ₹{s['used_inr']:.2f} of the ₹{budget.cap_inr:.0f} cap (meter ₹{s['metered_inr']:.2f}, "
-           f"dashboard {dash}); "
-           f"₹{left:.2f} left; one more call costs at most ₹{worst:.2f}.")
+           f"dashboard {dash}). This {'demo' if demo else 'validation'} call may use up to "
+           f"₹{limit(budget, demo):.2f}: ₹{left:.2f} left; one call costs at most ₹{worst:.2f}. "
+           f"Demo reserve ₹{budget.demo_reserve_inr:.0f}: guaranteed "
+           f"{demo_calls_admitted(budget.demo_reserve_inr, worst, per_call)} demo call(s) even if validation used all "
+           f"of its ₹{limit(budget, False):.0f}; with today's ₹{demo_left:.2f} under the cap, "
+           f"{demo_calls_admitted(demo_left, worst, per_call)} (at ~₹{per_call:.2f} a call).")
     return worst <= left, msg
 
 

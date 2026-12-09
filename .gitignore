@@ -6,3 +6,5 @@ spikes/phase0/out/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+# Live call recordings (large; kept locally as a demo fallback)
+docs/eval/voice-live/recordings/

@@ -7,6 +7,8 @@
 # The gate refuses a call unless spend so far + the worst case for one more call stays within the cap.
 credits_at_start_inr: 45.0
 cap_inr: 40.0
+demo_reserve_inr: 12.0            # kept for the final demo (user, 2026-12-09): validation calls and rehearsals may use
+                                  # only cap - reserve = ₹28; a call started with --demo may use the full cap
 max_call_s: 150                    # the call ends (hang-up, nothing placed without a yes) after this long
 max_tts_chars: 1200                # ...or once this many characters have been spoken (Phase 5 p90: 798)
 # What can still happen after a limit trips (the worst case includes it):

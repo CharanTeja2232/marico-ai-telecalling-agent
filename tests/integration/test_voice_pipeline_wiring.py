@@ -77,9 +77,9 @@ def offline(monkeypatch, factory, tmp_path):
     return b
 
 
-def args(label="wiring"):
-    return SimpleNamespace(cli_args=SimpleNamespace(retailer="R022", label=label), pipeline_idle_timeout_secs=None,
-                           handle_sigint=False)
+def args(label="wiring", **extra):
+    return SimpleNamespace(cli_args=SimpleNamespace(retailer="R022", label=label, **extra),
+                           pipeline_idle_timeout_secs=None, handle_sigint=False)
 
 
 def test_a_call_connects_speaks_the_opening_hangs_up_and_is_metered(offline, factory):
@@ -114,3 +114,26 @@ def test_the_gate_refuses_a_call_that_could_cross_the_cap(offline, monkeypatch, 
     asyncio.run(vp.run_bot(Transport(), args()))
     with factory() as s:
         assert s.scalar(select(m.CallSession)) is None  # refused before any session (or Sarvam) was touched
+
+
+def test_a_recorded_call_is_saved_as_a_stereo_wav(offline, monkeypatch, tmp_path):
+    import wave
+    monkeypatch.setattr(vp, "RECORDINGS", tmp_path / "recordings")
+    transport = Transport()
+
+    async def call():
+        bot = asyncio.create_task(vp.run_bot(transport, args(label="rec", record=True)))
+        for _ in range(200):
+            if "on_client_connected" in transport.handlers or bot.done():
+                break
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(3.0)
+        await transport.handlers["on_client_connected"](transport, None)
+        await asyncio.sleep(1.0)
+        await transport.handlers["on_client_disconnected"](transport, None)
+        await asyncio.wait_for(bot, 10)
+
+    asyncio.run(call())
+    (wav,) = (tmp_path / "recordings").glob("rec-*.wav")
+    with wave.open(str(wav)) as f:
+        assert f.getnchannels() == 2 and f.getnframes() > 0  # the opening, on the agent's channel

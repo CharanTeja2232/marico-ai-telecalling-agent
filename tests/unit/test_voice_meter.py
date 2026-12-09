@@ -13,7 +13,9 @@ from salesagent.voice.meter import (
     Prices,
     append_ledger,
     call_row,
+    demo_calls_admitted,
     gate,
+    limit,
     load_budget,
     load_prices,
     read_ledger,
@@ -28,7 +30,7 @@ PRICES = Prices(stt_per_min=0.49, tts_per_1k_chars=3.0, llm={"input": 15, "cache
 def budget(tmp_path, **kw):
     values = {"credits_at_start_inr": 45.0, "cap_inr": 40.0, "max_call_s": 150, "max_tts_chars": 1200,
               "in_flight_chars": 800, "in_flight_s": 60, "tts_retry_margin": 0.10, "llm_worst_case_inr": 0.6,
-              "tax_multiplier": 1.18, "ledger": tmp_path / "ledger.jsonl", **kw}
+              "tax_multiplier": 1.18, "ledger": tmp_path / "ledger.jsonl", "demo_reserve_inr": 0.0, **kw}
     return Budget(**values)
 
 
@@ -150,3 +152,20 @@ def test_a_turn_queued_before_the_limit_tripped_does_not_run(tmp_path):
     late = LLMContextUserTurnFrame(text="Parachute चाहिए", timestamp="")  # queued while the first turn runs
     drive(pipe, [*user_turn("हाँ जी"), SleepFrame(0.1), late], settle=1.0)
     assert [t for t, _ in conv.turns] == ["हाँ जी"] and bridge.stop_reason and conv.hang_ups == 1
+
+
+def test_validation_calls_stop_short_of_the_demo_reserve_and_demo_calls_may_use_it(tmp_path):
+    b = budget(tmp_path, demo_reserve_inr=12.0)
+    assert (limit(b, demo=False), limit(b, demo=True)) == (28.0, 40.0)
+    append_ledger(b.ledger, {"type": "call", "cost": {"total_inr": 17.5}})  # ₹10.50 left of 28 < ₹10.53
+    assert not gate(PRICES, b)[0]  # a validation call would reach into the reserve
+    ok, msg = gate(PRICES, b, demo=True)  # ₹22.50 left of 40
+    assert ok and "Demo reserve ₹12" in msg
+
+
+def test_how_many_demo_calls_the_worst_case_gate_admits():
+    worst = 10.53
+    assert demo_calls_admitted(12.0, worst, 3.6) == 1  # ₹12 alone: one call, then ₹8.40 < ₹10.53
+    assert demo_calls_admitted(17.73, worst, 3.6) == 3  # 10.53 + 2 × 3.6: three calls
+    assert demo_calls_admitted(23.4, worst, 3.6) == 4
+    assert demo_calls_admitted(10.0, worst, 3.6) == 0

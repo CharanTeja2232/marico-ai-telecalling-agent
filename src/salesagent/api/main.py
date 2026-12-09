@@ -154,7 +154,7 @@ def _gate(extra: float = 0.0) -> None:
     budget = load_budget()
     worst = budget.llm_worst_case_inr * budget.tax_multiplier
     used = spent(read_ledger(budget.ledger), budget)["used_inr"]
-    if used + worst + extra > budget.cap_inr:
+    if used + worst + extra > budget.cap_inr:  # dashboard text calls are the demo fallback: may use the reserve
         raise HTTPException(402, f"Spend cap: ₹{used:.2f} of ₹{budget.cap_inr:.0f} used; a text call could "
                                  f"cost up to ₹{worst:.2f}.")
 

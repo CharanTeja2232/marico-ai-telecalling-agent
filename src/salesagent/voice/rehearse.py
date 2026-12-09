@@ -30,7 +30,7 @@ from salesagent.db import models as m
 from salesagent.db.ingest import read_workbook, reseed, to_rows
 from salesagent.eval.run import _clock, cost_inr
 from salesagent.voice.live_matrix import BY_CALL, MATRIX, LiveCall
-from salesagent.voice.meter import ROOT, append_ledger, gate, load_budget, load_prices, read_ledger, spent
+from salesagent.voice.meter import ROOT, append_ledger, gate, limit, load_budget, load_prices, read_ledger, spent
 from salesagent.voice.scorecard import render, score
 
 OUT = ROOT / "docs" / "eval" / "voice-live" / "text-rehearsal.jsonl"
@@ -84,8 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         ledger = read_ledger(budget.ledger)
         used = spent(ledger, budget)["used_inr"]
         total = sum(r["cost"]["total_inr"] for r in ledger if r.get("type") == "text_rehearsal")
-        if used + per_script > budget.cap_inr or total + per_script > args.max_inr:
-            print(f"Stopping before {live.id}: spent ₹{used:.2f} of ₹{budget.cap_inr:.0f}; rehearsal ₹{total:.2f} "
+        if used + per_script > limit(budget, demo=False) or total + per_script > args.max_inr:
+            print(f"Stopping before {live.id}: spent ₹{used:.2f} of ₹{limit(budget, False):.0f}; "
+                  f"rehearsal ₹{total:.2f} "
                   f"of ₹{args.max_inr:.2f}; one script costs at most ₹{per_script:.2f}.")
             break
         reseed(engine, rows)
