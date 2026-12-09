@@ -29,6 +29,17 @@ HEADROOM = 1.25
 PEAK_WINDOW_MIN = 120
 
 
+# --- measured on the live voice calls (docs/eval/voice-live/ledger.jsonl: mean of the 4 calls past identity)
+LIVE_CALL_MIN = 1.57             # 113.3, 52.8, 71.5 and 138.1 s
+LIVE_TTS_CHARS = 972             # more agent speech than simulation's 568 (re-asks, longer Telugu)
+LIVE_LLM_INR = 0.33              # agent + judge, before tax
+
+
+def per_call(minutes: float, chars: float, llm_inr: float) -> float:
+    return (minutes * STT_INR_PER_MIN + chars / 1000 * TTS_INR_PER_1K + llm_inr
+            + minutes * TELEPHONY_INR_PER_MIN) * GST
+
+
 def main() -> None:
     answered_1 = OUTLETS * FIRST_ANSWER
     retries = OUTLETS - answered_1
@@ -48,10 +59,11 @@ def main() -> None:
     tokens_s = llm_s * PROMPT_TOKENS_PER_CALL / LLM_REQUESTS_PER_CALL
     tts_chars_s = design_conv * TTS_CHARS_PER_CALL / (CALL_MIN * 60)
     orders = connected * CONVERSION
-    per_call = (CALL_MIN * STT_INR_PER_MIN + TTS_CHARS_PER_CALL / 1000 * TTS_INR_PER_1K + LLM_INR_PER_CALL
-                + CALL_MIN * TELEPHONY_INR_PER_MIN) * GST
+    per_call_sim = per_call(CALL_MIN, TTS_CHARS_PER_CALL, LLM_INR_PER_CALL)
     per_unanswered = RING_MIN * TELEPHONY_INR_PER_MIN * GST
-    per_day = connected * per_call + unanswered * per_unanswered
+    per_day = connected * per_call_sim + unanswered * per_unanswered
+    per_call_live = per_call(LIVE_CALL_MIN, LIVE_TTS_CHARS, LIVE_LLM_INR)
+    per_day_live = connected * per_call_live + unanswered * per_unanswered
 
     rows = [
         ("connected conversations a day", f"{connected:,.0f}"),
@@ -65,15 +77,19 @@ def main() -> None:
         ("LLM requests a second (design)", f"{llm_s:,.0f}"),
         ("prompt tokens a second (design)", f"{tokens_s:,.0f}"),
         ("TTS characters a second (design)", f"{tts_chars_s:,.0f}"),
-        ("voice workers for 4,000 design lines (before redundancy)", f"{4000 / CALLS_PER_WORKER:,.0f}"),
+        ("voice workers for 4,000 lines (no redundancy)", f"{4000 / CALLS_PER_WORKER:,.0f}"),
         ("Postgres rows a second (6 per turn)", f"{turns_s * 6:,.0f}"),
-        ("orders a day / a second at peak", f"{orders:,.0f} / {PEAK_WINDOW_SHARE * orders / (PEAK_WINDOW_MIN * 60):.1f}"),
-        ("cost per connected call, list prices, GST", f"₹{per_call:.2f}"),
+        ("orders a day / a second at peak", f"{orders:,.0f} / {PEAK_WINDOW_SHARE * orders / PEAK_WINDOW_MIN / 60:.1f}"),
+        ("cost per connected call, list prices, GST", f"₹{per_call_sim:.2f}"),
         ("cost per unanswered attempt", f"₹{per_unanswered:.2f}"),
         ("cost a day at list prices", f"₹{per_day / 1e5:.1f} lakh"),
         ("cost per order at list prices", f"₹{per_day / orders:.1f}"),
         ("cost a month at list prices (30 days)", f"₹{per_day * 30 / 1e7:.1f} crore"),
-        ("cost a day at ₹1.5-2 per connected call (levers)", f"₹{connected * 1.5 / 1e5:.1f}-{connected * 2 / 1e5:.1f} lakh"),
+        ("live-calibrated cost per connected call", f"₹{per_call_live:.2f}"),
+        ("live-calibrated cost a day", f"₹{per_day_live / 1e5:.1f} lakh"),
+        ("live-calibrated cost a month (30 days)", f"₹{per_day_live * 30 / 1e7:.1f} crore"),
+        ("break-even conversion vs human, simulation / live", f"{per_call_sim / 33:.0%} / {per_call_live / 33:.0%}"),
+        ("cost a day at ₹1.5-2 a call (levers)", f"₹{connected * 1.5 / 1e5:.1f}-{connected * 2 / 1e5:.1f} lakh"),
     ]
     for name, value in rows:
         print(f"{name:45} {value}")

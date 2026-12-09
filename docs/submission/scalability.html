@@ -67,12 +67,12 @@
       <li>Calling windows and do-not-call are per retailer; TRAI compliance per circle</li>
       <li>Regional deployment for latency and data residency</li></ul></div>
     <div class="card"><h3>Operating cost (estimate)</h3>
-      <p><span class="big">₹4.5</span> per connected call at list prices, including GST</p>
-      <p><b>≈ ₹19 lakh a day ≈ ₹5.6 crore a month</b> at national scale</p>
+      <p><span class="big">₹4.5–5.7</span> per connected call at list prices, with GST (simulation-based to live-sample-based)</p>
+      <p><b>≈ ₹19–23.5 lakh a day, ₹5.6–7.0 crore a month</b> at national scale</p>
       <p>Target <b>₹1.5–2</b> per call (<b>≈ ₹6–8 lakh a day</b>):</p>
       <ul><li>send audio to STT only while the retailer speaks</li><li>cache the audio of fixed template phrases</li><li>lower-cost TTS model; volume pricing or self-hosting</li></ul></div>
   </div>
   <div class="band" style="margin-top:12pt"><b>Keeping quality as volume grows:</b> business rules (read-back and explicit yes, live stock and prices, do-not-call) are enforced in code on every call. At scale they are monitored with hard-invariant alerts, the simulator runs in CI before each release, and a sample of calls gets human QA. None of this guarantees zero errors; it makes errors visible quickly.</div>
-  <div class="foot"><span>Cost uses measured usage per call + assumed telephony (₹0.5/min) · docs/delivery/D-business-impact.md</span><span>3 / 3</span></div>
+  <div class="foot"><span>Cost: measured usage (simulation; 4 live calls) + assumed telephony ₹0.5/min · scripts/capacity.py · docs/delivery/B §2</span><span>3 / 3</span></div>
 </section>
 </body></html>

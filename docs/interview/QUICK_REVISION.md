@@ -125,8 +125,8 @@ Five layers (book ch. 1):
 
 - **Volume:** 5 lakh outlets → 4 lakh conversations (80% connected, assumed). About 9.4 lakh call-minutes.
 - **Peak:** 40% of retailers prefer 17:00–19:00 (measured, workbook), so Little's law gives **≈ 3,100 lines**. Design for **4,000 lines and 3,400 conversations**.
-- **At peak:** ~250 LLM requests a second; 3,400 STT streams; ~850 database rows a second; ~70 voice nodes (assumed 50 calls each).
-- **Cost:** **≈ ₹4.5 per connected call** at list prices: STT 0.98 + TTS 1.70 + LLM 0.13 + telephony 1.00 (assumed) + GST. About ₹19 lakh a day. With the levers: **₹1.5–2**.
+- **At peak:** ~250 LLM requests a second; 3,400 STT streams; ~850 database rows a second; 80 voice workers for 4,000 lines at an assumed 50 calls each, before redundancy (load test needed).
+- **Cost:** **≈ ₹4.5 per connected call** at list prices: STT 0.98 + TTS 1.70 + LLM 0.13 + telephony 1.00 (assumed) + GST. About ₹19 lakh a day. **Live calls cost more:** speech + LLM averaged ₹4.75 over 4 calls (more TTS characters), so ≈ ₹5.7 all-in. Quote a **₹4.5–5.7** range, ≈ ₹19–23.5 lakh a day. With the levers: **₹1.5–2**.
 - **Breaks first:** provider limits (STT concurrency, LLM throughput), then cost. Not the database.
 
 ## 8. Top 15 questions, crisp answers
@@ -145,7 +145,7 @@ Five layers (book ch. 1):
 12. **Order commit?** One transaction: advisory lock on `session:version`, price re-check, order row as outbox, stock `FOR UPDATE` in SKU order, decrement. Tests: 4 threads → 1 order; last-11-units race → 1 winner.
 13. **Worker thread and queue?** The core blocks, so `asyncio.to_thread`; one queue orders turns and playback reports, preventing concurrent turns and the early yes.
 14. **Latency?** Meaningful-response latency per stage. Live: p50 1.13 s, p95 2.77 s, over target. As in Phase 0, the tail is turn detection (the 1.2 s fallback) plus TTS first audio, not the LLM. Next levers: semantic turn detection, the TTS tail, then streaming the first vetted sentence.
-15. **5 lakh a day?** Little's law on the 17–19 window gives ~3,100 lines (design 4,000); about ₹4.5 per connected call; provider limits bind first. The core is unchanged; add telephony, a dialer queue, autoscaled workers, a model gateway, regional Postgres and evaluation in CI.
+15. **5 lakh a day?** Little's law on the 17–19 window gives ~3,100 lines (design 4,000); about ₹4.5–5.7 per connected call (simulation vs live sample); provider limits bind first. The core is unchanged; add telephony, a dialer queue, autoscaled workers, a model gateway, regional Postgres and evaluation in CI.
 
 ## 9. Common traps
 
@@ -166,5 +166,5 @@ Five layers (book ch. 1):
 - Calling the brief "RAG". It's precomputed, structured data, re-checked live.
 - Saying "we fixed hallucination". We made specific failures impossible and measured the rest.
 - Dividing 5 lakh by 24 hours. The calling window sets the peak.
-- Confusing the LLM's ₹0.13 a call with the call's total ≈ ₹4.5. TTS and telephony dominate.
+- Confusing the LLM's ₹0.13 a call with the call's total (₹4.5–5.7). TTS and telephony dominate. Comparing the live ₹4.75 (no telephony) with the ₹4.5 all-in projection without matching the items.
 - Forgetting that the outbox worker isn't run as a service yet (planned).

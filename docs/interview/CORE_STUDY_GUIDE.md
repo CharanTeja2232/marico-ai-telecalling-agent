@@ -1058,7 +1058,7 @@ The insight is that **retailers' calling windows set the peak, not the 11-hour d
 | LLM | ~250 requests a second (7.2 ÷ 4.1 = 1.76 per turn); ~0.7 M prompt tokens a second, 91% cacheable | Needs provisioned throughput, or self-hosting with prefix caching, plus a fallback provider |
 | STT | 3,400 concurrent streams | Needs an enterprise concurrency limit, or self-hosted ASR |
 | TTS | ~16,000 characters a second | Template audio cache first |
-| Voice workers | ~70 nodes of 8 vCPU at an **assumed** 50 calls each | Silero VAD and Smart Turn run per call. **Must be load-tested** |
+| Voice workers | **80** workers of 8 vCPU for 4,000 lines at an **assumed** 50 calls each, before redundancy | Silero VAD and Smart Turn run per call. **Must be load-tested** |
 | Postgres | ~850 rows a second (a state save plus ~5 event rows per turn); ~8 order transactions a second | Comfortable for one regional primary. `call_events` partitioned by day. Order locks touch only one distributor's ordered SKUs, briefly |
 | Telephony | 4,000 channels; ~40 dial attempts a second | Several SIP trunks |
 
@@ -1074,6 +1074,14 @@ At list prices (`B` §2; STT ₹0.49/min billed for the whole connection, Bulbul
 
 Adding about 2.75 lakh unanswered attempts at about ₹0.3 gives **about ₹19 lakh a day** at list prices.
 
+**Reconciled with the live calls.**
+
+- The 4 live calls past identity cost **₹4.75 on average for speech + LLM**, with GST but without telephony. The model's ₹3.32 covers the same items.
+- The gap is mostly TTS: 972 characters a call against 568 in simulation (re-asks, longer Telugu). There were also more LLM requests.
+- With telephony the live calls come to about **₹5.7 all-in**, against ₹4.5. Quote **₹4.5–5.7 per call, ≈ ₹19–23.5 lakh a day**.
+
+In an interview, compare like for like: the live figure excludes telephony and the projection includes it (`docs/delivery/B-architecture-and-scaling.md` §2, `scripts/capacity.py`).
+
 The LLM is the smallest line. **TTS and telephony dominate,** which surprises people who assume the model is the expensive part.
 
 | Lever | Effect (B's assumptions) |
@@ -1083,7 +1091,7 @@ The LLM is the smallest line. **TTS and telephony dominate,** which surprises pe
 | Bulbul v4 Flash at ₹2 per 1,000 characters | −33% on TTS; needs a quality A/B in each language |
 | Volume pricing, or self-hosted ASR and TTS | Typically −40–60% (assumed) |
 
-Target: **₹1.5–2 per connected call**, about ₹6–8 lakh a day. For a business comparison (`docs/delivery/D-business-impact.md`, assumptions): a human telecaller at about ₹11.5 per connected call is about ₹33 per order at 35% conversion, against about ₹13 for the AI at list prices. The AI breaks even at about 14% conversion.
+Target: **₹1.5–2 per connected call**, about ₹6–8 lakh a day. For a business comparison (`docs/delivery/D-business-impact.md`, assumptions): a human telecaller at about ₹11.5 per connected call is about ₹33 per order at 35% conversion, against about ₹13–16 for the AI at list prices. The AI breaks even at about 14–17% conversion.
 
 ### 8.5 What changes in the architecture, and what doesn't
 
@@ -1290,7 +1298,7 @@ Also found: STT misheard shop names at identity. The agent failed safe (WRONG_PA
 ### H. Scale and production
 
 **Q31. Design this for 5 lakh calls a day. What does it cost?**
-**A.** Little's law on the peak window, not the day. 80% connected at 2 minutes, plus ring time, is about 9.4 lakh call-minutes; 40% falls in 17:00–19:00, which gives about 3,100 lines, so design for 4,000. At peak: about 250 LLM requests a second, 3,400 STT streams, about 850 database rows a second. Provider limits bind first. Cost is about ₹4.5 per connected call at list prices, about ₹19 lakh a day; TTS and telephony dominate and the LLM is the smallest line. Levers (STT only during speech, cached template audio, a cheaper TTS after an A/B, volume pricing) target ₹1.5–2. The core is unchanged; around it go telephony, a dialer queue, autoscaled voice workers, a model gateway, regional Postgres and continuous evaluation. *Pitfall:* dividing by 24 hours.
+**A.** Little's law on the peak window, not the day. 80% connected at 2 minutes, plus ring time, is about 9.4 lakh call-minutes; 40% falls in 17:00–19:00, which gives about 3,100 lines, so design for 4,000. At peak: about 250 LLM requests a second, 3,400 STT streams, about 850 database rows a second. Provider limits bind first. Cost is about ₹4.5–5.7 per connected call at list prices (simulation vs live sample), about ₹19–23.5 lakh a day; TTS and telephony dominate and the LLM is the smallest line. Levers (STT only during speech, cached template audio, a cheaper TTS after an A/B, volume pricing) target ₹1.5–2. The core is unchanged; around it go telephony, a dialer queue, autoscaled voice workers, a model gateway, regional Postgres and continuous evaluation. *Pitfall:* dividing by 24 hours.
 
 **Q32. What would you need before calling real retailers?**
 **A.**
@@ -1326,7 +1334,7 @@ The aim is to explain any part of the system from memory and defend each decisio
 |---|---|---|
 | 1.5 h | Read §6, then skim `docs/eval/2026-12-09-baseline.md` §3 and `2026-12-09-phase5-final.md` | You can tell the 44% → 96.3% story as five root-cause groups, plus the residuals, unprompted |
 | 1.5 h | Read §7, then `voice/bridge.py` (the module docstring, `_run_jobs`, `on_interruption`, `on_bot_stopped`) and the early-yes test (`tests/integration/test_voice_rehearsal.py:128`) | You can draw the early-yes timeline and say why one queue fixes it |
-| 1 h | Read §8 and `docs/delivery/B-architecture-and-scaling.md`. Redo the Little's-law arithmetic on paper | You can derive about 3,100 lines and about ₹4.5 a call without looking |
+| 1 h | Read §8 and `docs/delivery/B-architecture-and-scaling.md`. Redo the Little's-law arithmetic on paper | You can derive about 3,100 lines and ₹4.5–5.7 a call without looking |
 | 2 h | §9: answer all 33 questions out loud, timing each answer at 60–90 s. Mark the ones you hesitated on and re-read their sections | No answer starts with "I think we…"; each cites a number or a file |
 | 30 min | Mock round: "Design an AI telecalling agent for 5 lakh retailers a day." Use ch. 14's timing: about 5 min scoping, the spine and the weight, about 15 min on Layer 3 and Layer 4, then evaluation and failure, then follow-ups | You reached evaluation and the failure story before the time ran out |
 

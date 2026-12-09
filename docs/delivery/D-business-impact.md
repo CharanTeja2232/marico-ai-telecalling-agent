@@ -15,7 +15,7 @@ The brief asks how the solution could improve six things. For each, the table gi
 | **Order conversion** | The pitch is what is **actually due**, with live stock checked *before* it is suggested. Out-of-stock regulars get an in-stock substitute rather than a lost order (surprise scenario 2). A callback is offered once on "not today" instead of ending the call (scenario 6) | Fewer lost orders from stock-outs and bad timing | Orders per connected call, against matched human-called beats |
 | **Average order value** | Suggested quantity = enough until the next usual order, capped at 1.5× recent orders. A trade-up to a bigger pack for high-volume SKUs. One cross-sell of a never-bought adjacent product after the core order | Fuller baskets without pushing: the caps, one cross-sell and the two-pitch limit protect the relationship | AOV, items per order, cross-sell acceptance, returns and complaints about over-supply |
 | **Assortment penetration** | Cross-sell picks a product the outlet has **never** bought, from the category it spends most on (for example, edible-oil buyers → Saffola Oats or Honey) | New SKUs reach outlets that wouldn't otherwise be offered them | Outlets buying each SKU; first-time SKU orders a month |
-| **Cost per order** | Per connected call, about **₹4.5 at list prices** and **₹1.5–2 with the levers** in Deliverable B §2 (assumptions on top of measured per-call usage) | See below | Metered cost per call (already built) ÷ orders |
+| **Cost per order** | Per connected call, **₹4.5–5.7 at list prices** (simulation-based to live-sample-based, Deliverable B §2) and **₹1.5–2 with the levers** | See below | Metered cost per call (already built) ÷ orders |
 
 ## Cost per order (illustrative)
 
@@ -27,11 +27,11 @@ The brief asks how the solution could improve six things. For each, the table gi
 | | Per connected call | Per order (at 35%) |
 |---|---|---|
 | Human telecaller | ₹11.5 | ₹33 |
-| AI agent at list prices | ₹4.5 | ₹13 |
+| AI agent at list prices | ₹4.5–5.7 | ₹13–16 |
 | AI agent with the levers | ₹1.5–2 | ₹4–6 |
 
-- **Sensitivity:** if the AI converts at only 25%, it still costs ₹18 per order at list prices, against ₹33 for a person.
-- **Break-even:** the AI at list prices breaks even with the human at about 14% conversion (₹4.5 ÷ ₹33).
+- **Sensitivity:** if the AI converts at only 25%, it costs ₹18–23 per order at list prices, against ₹33 for a person.
+- **Break-even:** the AI at list prices breaks even with the human at about **14–17% conversion** (₹4.5–5.7 ÷ ₹33). The upper end uses the live-call cost sample.
 
 ## On the workbook's own data
 

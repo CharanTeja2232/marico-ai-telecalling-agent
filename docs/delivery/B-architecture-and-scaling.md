@@ -66,6 +66,30 @@ flowchart LR
 
 An unanswered attempt costs about ₹0.3, which is ring time on telephony. That makes **about ₹19 lakh a day for 5 lakh outlets at list prices**: 4 lakh connected calls at ₹4.5, plus about 2.75 lakh unanswered attempts at ₹0.3 (§3).
 
+**Reconciled with the live calls (2026-12-09).** The four live calls that got past identity cost **₹4.75 on average, with GST but without telephony** (`docs/eval/voice-live/ledger.jsonl`). The simulation-based model gives ₹3.32 for the same items, so like for like the live calls cost 43% more.
+
+| Per connected call | Simulation-based | Live sample (n = 4) |
+|---|---|---|
+| Call length | 2.0 min (assumed) | 1.57 min |
+| Characters the agent spoke | 568 | 972 |
+| STT / TTS / LLM, before tax | ₹0.98 / ₹1.70 / ₹0.13 | ₹0.78 / ₹2.92 / ₹0.33 |
+| Speech + LLM, with GST | ₹3.32 | ₹4.75 |
+| + telephony at ₹0.5/min (assumed), with GST | ₹1.18 | ₹0.93 |
+| **All-in** | **₹4.50** | **₹5.66** |
+
+- **Main driver: TTS.** The live calls spoke 71% more characters: extra turns, re-asks and longer Telugu sentences. The LLM also used more requests per call.
+- **STT was cheaper**, because the calls were shorter.
+- **The denominator** excludes the 15-second wrong-party call; including it, the mean is ₹3.94.
+- **Tax** is applied the same way on both sides.
+- **LLM retries:** none are visible to the meter. Retried requests that fail are not billed by tokens.
+
+The estimate is therefore stated as a range:
+
+- **₹4.5–5.7 per connected call;**
+- **≈ ₹19–23.5 lakh a day, or ₹5.6–7.0 crore a month, at list prices.**
+
+`scripts/capacity.py` prints both. The live sample is small and its calls were demo-style, so neither end is a forecast; the pilot measures it.
+
 **The levers, roughly in order of size:**
 
 | Lever | Effect | Basis |
