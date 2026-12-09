@@ -49,6 +49,13 @@ class CallState(BaseModel):
     order_value_inr: str | None = None
     outcome: str | None = None
     flags: dict[str, bool] = Field(default_factory=dict)  # busy, complaint, declined, cross_sell_offered...
+    confirm_refusals: int = 0  # unclear answers to the current read-back (F8 loop breaker)
+    callback_at: str | None = None  # ISO time of the callback booked in this call
+    # Pitch tracking (D3): what the retailer named, what the agent brought up itself, what was turned down.
+    retailer_named: list[str] = Field(default_factory=list)
+    pitched: list[str] = Field(default_factory=list)
+    last_offered: list[str] = Field(default_factory=list)
+    declined: list[str] = Field(default_factory=list)
 
     @property
     def last_user_text(self) -> str:

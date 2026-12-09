@@ -60,6 +60,7 @@ START = dt.datetime(2026, 11, 20, 11, 0, tzinfo=IST)
 RUNS_DIR = ROOT / "docs" / "eval" / "runs"
 PRICING_PATH = ROOT / "config" / "eval_pricing.yaml"
 COMPONENTS = ("agent", "judge", "audit", "simulator")
+EVALUATOR_VERSION = "v2"  # v1: baseline; v2: deterministic H10, H12, D3 pitching, brief-aware out-of-stock
 
 
 def _clock() -> Callable[[], dt.datetime]:
@@ -118,6 +119,7 @@ def run_variant(variant: Variant, *, engine: Engine, rows: dict, rules: Business
                 sessions.end_session(s, conv.session_id, "DROPPED", clock())
         rec = checks.collect(factory, conv.session_id, distributor, stock0, ended_by)
         rec.audit = checks.audit_confirmations(rec, meters["audit"])
+        rec.claims_review = checks.audit_claims(rec, meters["audit"])
         hard = checks.hard_checks(rec)
         scen = checks.scenario_checks(rec, variant.expect, language=code, switches=switches,
                                       switch_turns=rules.conversation.language_switch_turns)
@@ -131,7 +133,8 @@ def run_variant(variant: Variant, *, engine: Engine, rows: dict, rules: Business
                      "confirmation_text": o["confirmation_text"]} for o in rec.orders],
             tools=[{"name": e["payload"]["name"], "args": e["payload"]["args"],
                     "result": {k: v for k, v in e["payload"]["result"].items() if k in ("ok", "error", "message")}}
-                   for e in rec.of("tool")])
+                   for e in rec.of("tool")],
+            events=rec.events)  # full events, so a later evaluator can re-score this run exactly
     except Exception as e:  # noqa: BLE001 - one broken run must not stop the suite
         out.update(passed=False, error=f"{type(e).__name__}: {e}", traceback=traceback.format_exc(limit=6))
     out.update(transcript=transcript, duration_s=round(time.monotonic() - started, 1),
@@ -202,6 +205,8 @@ def git_state() -> dict:
 def manifest(name: str, args: dict, rules: BusinessRules, pricing: dict, model: str, n_planned: int,
              catalogue: str) -> dict:
     files = ["src/salesagent/agent/prompts.py", "src/salesagent/agent/tools.py", "src/salesagent/agent/templates.py",
+             "src/salesagent/agent/conversation.py", "src/salesagent/agent/guards.py",
+             "src/salesagent/agent/confirmation.py", "src/salesagent/eval/view.py",
              "config/languages.yaml", "config/product_aliases.yaml", "config/business_rules.yaml",
              "src/salesagent/eval/personas.py", "src/salesagent/eval/simulator.py", "src/salesagent/eval/checks.py"]
     return {
@@ -211,6 +216,7 @@ def manifest(name: str, args: dict, rules: BusinessRules, pricing: dict, model: 
         "git": git_state(),
         "models": {"agent": model, "confirmation_judge": model, "audit": model, "simulator": model},
         "prompt_version": prompts.PROMPT_VERSION,
+        "evaluator_version": EVALUATOR_VERSION,
         "hashes": {
             "agent_rules_text": _sha(prompts.RULES),
             "judge_prompt": _sha(LLMMeaningJudge.PROMPT),
@@ -279,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out_dir.mkdir(parents=True)
 
-    llm = OpenAICompatibleClient(api_key=cfg.sarvam_api_key.get_secret_value(), model=cfg.llm_model)
+    # 5 retries (2-32 s backoff): the baseline lost one call to a 429 after 3 (E5).
+    llm = OpenAICompatibleClient(api_key=cfg.sarvam_api_key.get_secret_value(), model=cfg.llm_model, max_retries=5)
     engine = create_engine(cfg.eval_database_url, pool_pre_ping=True)
     rows = to_rows(read_workbook(cfg.resolved_workbook_path()))
     rules = business_rules()

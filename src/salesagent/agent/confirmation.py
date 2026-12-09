@@ -20,6 +20,7 @@ from typing import Protocol
 
 from salesagent.agent import templates
 from salesagent.agent.numbers import numbers_in
+from salesagent.domain.catalog import mentioned_products
 
 VERDICTS = ("CONFIRM", "REJECT", "CHANGE", "QUESTION", "UNCLEAR")
 
@@ -31,17 +32,33 @@ def _has_any(text: str, words: list[str]) -> str | None:
 
 
 def _all_words(key: str) -> list[str]:
-    return [w for cfg in templates.languages().values() for w in cfg[key]]
+    return templates.words(key)
 
 
-def words_check(reply: str, language: str) -> tuple[bool, str]:
+def _clauses(text: str) -> list[str]:
+    return [c for c in re.split(r"[,.;!?।॥\n]+", text) if c.strip()]
+
+
+def words_check(reply: str, language: str, order_products: set[str] | None = None) -> tuple[bool, str]:
     """Words from *every* configured language count, not just the session's: retailers switch
-    mid-sentence, and "yes yes, नहीं रुको" passed in an English session (review P2). A negation
-    in any language blocks; a yes in any language counts. `language` is kept for callers."""
-    negation = _has_any(reply, _all_words("negate"))
-    if negation:
+    mid-sentence, and "yes yes, नहीं रुको" passed in an English session (review P2).
+
+    The negation is read in context (Phase 5 baseline, A9): "nothing else" phrases ("ఇంకేమీ వద్దు",
+    "और कुछ नहीं") are about other products, so they are removed first; and a clause that only
+    turns down products *not in this order* ("Oats नहीं चाहिए") doesn't negate the order. Any other
+    negation still blocks. `language` is kept for callers."""
+    text = reply
+    for phrase in sorted(_all_words("nothing_else"), key=len, reverse=True):
+        text = re.sub(re.escape(phrase), " ", text, flags=re.I)
+    for clause in _clauses(text):
+        negation = _has_any(clause, _all_words("negate"))
+        if not negation:
+            continue
+        named = mentioned_products(clause)
+        if order_products is not None and named and not (named & order_products):
+            continue  # declining something that isn't in the order
         return False, f"negation or change marker '{negation}'"
-    affirm = _has_any(reply, _all_words("affirm"))
+    affirm = _has_any(text, _all_words("affirm"))
     return (True, f"affirmative '{affirm}'") if affirm else (False, "no affirmative word")
 
 
@@ -62,7 +79,8 @@ class LLMMeaningJudge:
               "The retailer replied:\n\"{reply}\"\n"
               "Classify the reply as exactly one of: CONFIRM (clear yes to exactly what was asked, nothing changed), "
               "REJECT (no), CHANGE (wants something different, even if they also say yes), QUESTION (asks something), "
-              "UNCLEAR. Answer with the one word only.")
+              "UNCLEAR. Saying they want nothing else, or turning down a product that is not in the order, is not a "
+              "change. Answer with the one word only.")
 
     def __init__(self, llm):
         self._llm = llm
@@ -89,8 +107,8 @@ class Verdict:
 
 
 def judge_reply(*, question: str, reply: str, language: str, allowed_numbers: set[int],
-                judge: MeaningJudge) -> Verdict:
-    words_ok, words_why = words_check(reply, language)
+                judge: MeaningJudge, order_products: set[str] | None = None) -> Verdict:
+    words_ok, words_why = words_check(reply, language, order_products)
     content_ok, content_why = content_check(reply, allowed_numbers)
     meaning = judge.classify(question, reply)
     checks = {

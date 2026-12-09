@@ -43,12 +43,57 @@ def product_aliases() -> dict[str, list[str]]:
     return yaml.safe_load((ROOT / "config" / "product_aliases.yaml").read_text())
 
 
+def mentioned_products(text: str | None) -> set[str]:
+    """Products the text names, by the spellings in config/product_aliases.yaml, longest match
+    first: in "Parachute Hair Cream" the hair cream claims "parachute", so it is not also the
+    coconut oil (Phase 5 baseline: a phantom re-offer and a consent hole)."""
+    if not text:
+        return set()
+    lowered = text.lower()
+    candidates = sorted(((alias.lower(), name) for name, aliases in product_aliases().items()
+                         for alias in [name, *aliases]), key=lambda x: -len(x[0]))
+    taken: list[tuple[int, int]] = []
+    found: set[str] = set()
+    for alias, name in candidates:
+        start = lowered.find(alias)
+        while start != -1:
+            end = start + len(alias)
+            if not any(start < b and a < end for a, b in taken):
+                taken.append((start, end))
+                found.add(name)
+            start = lowered.find(alias, end)
+    return found
+
+
 def mentions_product(text: str | None, product_name: str) -> bool:
     """Does this text name the product (any spelling in config/product_aliases.yaml)?"""
-    if not text:
-        return False
-    lowered = text.lower()
-    return any(alias.lower() in lowered for alias in product_aliases().get(product_name, [product_name]))
+    return product_name in mentioned_products(text)
+
+
+# Pack sizes as people say them: "500 ml", "पाँच लीटर", "1kg", "ఐదు లీటర్". A bare "5" is a count, not a pack.
+PACK_UNITS = {"ml": "ml", "एमएल": "ml", "litre": "l", "liter": "l", "litres": "l", "liters": "l", "ltr": "l", "l": "l",
+              "लीटर": "l", "లీటర్": "l", "లీటర్లు": "l", "kg": "kg", "kilo": "kg", "किलो": "kg", "కిలో": "kg", "g": "g",
+              "gm": "g", "gram": "g", "grams": "g", "ग्राम": "g", "గ్రాములు": "g", "గ్రాము": "g"}
+
+
+def pack_key(label: str) -> tuple[float, str] | None:
+    """'500 ml' -> (500, 'ml'); '1 litre' -> (1, 'l')."""
+    found = pack_mentions(label)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def pack_mentions(text: str | None) -> set[tuple[float, str]]:
+    """Every (size, unit) said in the text."""
+    from salesagent.agent.numbers import numbers_in  # local import: numbers sits in the agent package
+
+    toks = re.findall(r"\d+(?:\.\d+)?|[ऀ-ॣ०-ॿ]+|[ఀ-౿]+|[^\W\d_]+", (text or "").lower())
+    out = set()
+    for i, tok in enumerate(toks):
+        unit = PACK_UNITS.get(tok)
+        if unit and i:
+            for n in numbers_in(f"{toks[i - 1]} litre"):  # a unit word after it makes "ek"/"do" count
+                out.add((float(n), unit))
+    return out
 
 
 def get_product(s: Session, sku_id: str) -> m.Product:

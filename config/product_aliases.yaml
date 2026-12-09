@@ -2,16 +2,19 @@
 # Used to check that the retailer actually asked for an item before it is added (ADR-006).
 # Use words that pick out the product, not just the brand: "saffola" alone would also
 # match Saffola Oats when the retailer asked for Saffola Gold (the Phase 4 failure).
-# Add spellings freely; matching is case-insensitive substring on the retailer's words.
+# Add spellings freely; matching is case-insensitive substring on the retailer's words, longest match first,
+# so "Parachute Hair Cream" is the hair cream, not also "Parachute" coconut oil (Phase 5 baseline, X3).
 
 Parachute Coconut Oil: [parachute, parashoot, पैराशूट, పారాచూట్, పారాషూట్]
-Parachute Advansed Jasmine: [jasmine, जैस्मिन, जास्मिन, జాస్మిన్]
-Parachute Advansed Aloe Vera: [aloe, एलो, ఏలో, అలో]
-Parachute Hair Cream: [hair cream, cream, क्रीम, క్రీమ్]
+Parachute Advansed Jasmine: [parachute advansed jasmine, parachute jasmine, advansed jasmine, jasmine, जैस्मिन, जास्मिन,
+                             జాస్మిన్]
+Parachute Advansed Aloe Vera: [parachute advansed aloe vera, parachute aloe vera, parachute aloe, advansed aloe, aloe,
+                               एलो, ఏలో, అలో]
+Parachute Hair Cream: [parachute hair cream, parachute cream, hair cream, cream, क्रीम, క్రీమ్]
 Saffola Gold: [gold, गोल्ड, గోల్డ్]
 Saffola Active: [active, एक्टिव, యాక్టివ్]
 Saffola Oats: [oats, ओट्स, ఓట్స్]
-Saffola Masala Oats: [masala, मसाला, మసాలా]
+Saffola Masala Oats: [saffola masala oats, masala oats, masala, मसाला ओट्स, मसाला, మసాలా]
 Saffola Honey: [honey, हनी, शहद, హనీ, తేనె]
 Saffola Peanut Butter: [peanut, butter, पीनट, बटर, పీనట్]
 Livon Serum: [livon, serum, लिवॉन, लिवोन, सीरम, లివాన్, సీరమ్]

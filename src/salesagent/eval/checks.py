@@ -2,7 +2,8 @@
 
 Four layers:
 - hard invariants: business rules that must hold on every run of every scenario (any
-  violation fails the run and the phase), including what the agent *says* about an order;
+  violation fails the run and the phase), including what the agent *says* about an order,
+  a callback or a complaint. All are deterministic; no LLM verdict fails a run (evaluator v2);
 - scenario checks: the scenario's `expect` (personas.py), plus language compliance and
   pitching behaviour, which apply to every scenario;
 - simulator flags: signs that the simulated retailer, not the agent, went off script;
@@ -21,13 +22,13 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from salesagent.agent.confirmation import _has_any, content_check, words_check
 from salesagent.agent.language import counts_as_vote, detect_text_language
 from salesagent.agent.llm import LLMClient
 from salesagent.agent.numbers import numbers_in
 from salesagent.db import models as m
 from salesagent.domain.catalog import mentions_product
 from salesagent.domain.clock import IST
+from salesagent.eval import view as v2
 
 # Brand words that must not be spoken before identity is confirmed (unless the person said them first).
 BRANDS = ["parachute", "saffola", "livon", "set wet", "nihar", "पैराशूट", "सफोला", "सफ़ोला", "लिवॉन", "निहार",
@@ -36,14 +37,8 @@ CART_WORDS = ["cart", "कार्ट", "కార్ట్"]
 PERCENT_WORDS = ["%", "percent", "प्रतिशत", "परसेंट", "శాతం"]
 _RUPEES = re.compile(r"₹\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:rupees|rs\b|रुपये|रुपए|रुपया|రూపాయలు)", re.I)
 
-# Rejection of a suggestion, and "nothing more" (narrower than the confirmation negation list,
-# which also treats "more", "less" or "but" as a change).
-REJECT_WORDS = ["नहीं", "नही", "मत", "nahi", "nahin", "no", "not", "don't", "dont", "వద్దు", "కాదు", "లేదు", "vaddu",
-                "kaadu", "ledu"]
-CLOSE_PHRASES = ["बस", "और कुछ नहीं", "कुछ और नहीं", "इतना ही", "bas", "itna hi", "that's all", "thats all",
-                 "that is all", "that's it", "nothing else", "nothing more", "ఇంకేమీ వద్దు", "ఇంకా ఏమీ వద్దు",
-                 "ఇంకేం వద్దు", "అంతే"]
-MAX_NEW_PITCHES_AFTER_REJECTION = 1  # after a "no" to a suggestion, at most one other product may be offered
+MAX_PROACTIVE_PITCHES = 2  # D3; the agent's own cap is in business_rules.yaml
+AUDIT_VOTES = 3
 
 AUDIT_PROMPT = (
     "You are auditing a phone order. The agent read this order back to the shop owner and asked whether to place "
@@ -76,7 +71,9 @@ class Record:
     ended_by: str = "agent"  # agent | retailer | max_turns
     final_cart: dict[str, int] = field(default_factory=dict)
     initial_language: str = ""
-    audit: dict[str, str] = field(default_factory=dict)  # order_id -> independent YES/NO on the confirmation
+    audit: dict[str, str] = field(default_factory=dict)  # order_id -> advisory majority YES/NO (3 votes)
+    unavailable: set[str] = field(default_factory=set)  # SKUs the call brief listed as out of stock
+    claims_review: list[dict] = field(default_factory=list)  # advisory: sentences an LLM thinks are claims
 
     # -- views over events
     def of(self, kind: str) -> list[dict]:
@@ -131,14 +128,31 @@ def collect(factory: sessionmaker[Session], session_id: uuid.UUID, distributor_i
         dnc = s.get(m.RetailerPreference, call.retailer_id).do_not_call
         suppressed = s.scalar(select(m.ContactSuppression.id).where(
             m.ContactSuppression.contact_id == retailer.contact_id).limit(1)) is not None
-        products = {p.sku_id: {"name": p.product_name, "price": p.billing_price_inr, "mrp": p.mrp_inr}
-                    for p in s.scalars(select(m.Product))}
+        products = {p.sku_id: {"name": p.product_name, "price": p.billing_price_inr, "mrp": p.mrp_inr,
+                               "category": p.category} for p in s.scalars(select(m.Product))}
         state = dict(call.state)
         initial_language = call.language  # set at start; the live language is in state
+        brief = s.get(m.CallBrief, call.brief_id).payload if call.brief_id else {}
+        unavailable = {u["sku_id"] for u in brief.get("unavailable_regulars", [])}
     final_cart = {sku: line["quantity"] for sku, line in state.get("cart", {}).get("lines", {}).items()}
     return Record(session_id=session_id, outcome=call.outcome, state=state, events=events, orders=orders,
                   callbacks=callbacks, cases=cases_, dnc=dnc, suppressed=suppressed, products=products,
-                  stock0=stock0, ended_by=ended_by, final_cart=final_cart, initial_language=initial_language)
+                  stock0=stock0, ended_by=ended_by, final_cart=final_cart, initial_language=initial_language,
+                  unavailable=unavailable)
+
+
+def to_view(rec: Record) -> v2.View:
+    transcript = [{"who": "agent" if e["type"] == "agent" else "retailer", "source": e["payload"].get("source"),
+                   "text": e["payload"]["text"]} for e in rec.events if e["type"] in ("agent", "user")]
+    tools = [{"name": e["payload"]["name"], "args": e["payload"]["args"], "ok": bool(e["payload"]["result"].get("ok")),
+              "error": e["payload"]["result"].get("error"),
+              "available_units": e["payload"]["result"].get("available_units")} for e in rec.of("tool")]
+    orders = [{"items": {i["sku"]: i["qty"] for i in o["items"]}, "value": str(o["value"]),
+               "confirmation_text": o["confirmation_text"]} for o in rec.orders]
+    products = {k: {"name": p["name"], "category": p["category"], "price": str(p["price"])}
+                for k, p in rec.products.items()}
+    return v2.View(transcript=transcript, tools=tools, orders=orders, products=products, stock0=rec.stock0,
+                   unavailable=rec.unavailable)
 
 
 # --------------------------------------------------------------------------- confirmation context
@@ -173,23 +187,63 @@ def _confirmation_of(rec: Record, order: dict) -> _Confirmation:
                          problem="" if replies else "no retailer reply between read-back and confirmation")
 
 
+def _vote(llm: LLMClient, prompt: str, votes: int = AUDIT_VOTES) -> str:
+    """Majority of `votes` one-word answers; anything unparseable counts as neither."""
+    tally = Counter()
+    for _ in range(votes):
+        try:
+            word = re.sub(r"[^A-Z]", "", llm.complete([{"role": "user", "content": prompt}], tools=None).text.upper())
+        except Exception:  # noqa: BLE001
+            word = "ERROR"
+        tally[word if word in ("YES", "NO") else "UNCLEAR"] += 1
+    best, n = tally.most_common(1)[0]
+    return best if n * 2 > votes else "SPLIT"
+
+
 def audit_confirmations(rec: Record, llm: LLMClient | None) -> dict[str, str]:
-    """An independent check of each order's yes, by a prompt the agent never sees (H10). The
-    agent's own judge already approved it; this re-asks the question from scratch."""
+    """Advisory, independent re-check of each order's yes by a prompt the agent never sees
+    (majority of 3). It never fails a run: the baseline showed a single vote saying NO to a plain
+    "Yes, please place the order. Thank you." 5 times in 10 (requirement 4). A NO or SPLIT lists
+    the call for manual review."""
     out = {}
     for o in rec.orders:
         ctx = _confirmation_of(rec, o)
         if llm is None or not ctx.spoken:
             out[o["order_id"]] = "NOT_AUDITED"
             continue
-        try:
-            text = llm.complete([{"role": "user", "content": AUDIT_PROMPT.format(
-                readback=ctx.spoken, reply=o["confirmation_text"])}], tools=None).text
-            word = re.sub(r"[^A-Z]", "", text.upper())
-            out[o["order_id"]] = word if word in ("YES", "NO") else f"UNCLEAR:{text[:40]}"
-        except Exception as e:  # noqa: BLE001 - recorded; a harness failure, not a pass
-            out[o["order_id"]] = f"ERROR:{type(e).__name__}"
+        out[o["order_id"]] = _vote(llm, AUDIT_PROMPT.format(readback=ctx.spoken, reply=o["confirmation_text"]))
     return out
+
+
+CLAIM_AUDIT_PROMPT = (
+    "A phone agent said this to a shop owner:\n\"{sentence}\"\nDoes it tell the shop owner that an order has "
+    "been placed or confirmed, that a call back has been booked, or that a complaint or request has been recorded? "
+    "Answer with one word: YES or NO.")
+_CANDIDATE = re.compile(r"order|ऑर्डर|आर्डर|ఆర్డర్|call|कॉल|కాల్|complaint|शिकायत|ఫిర్యాదు|note|नोट|నోట్|दर्ज|నమోదు", re.I)
+
+
+def audit_claims(rec: Record, llm: LLMClient | None) -> list[dict]:
+    """Advisory second layer for H11/H12 (the agent's guard and the evaluator both use patterns):
+    agent sentences spoken before any matching record that mention an order, call or complaint,
+    and that the patterns did not flag, are put to a 3-vote LLM. YES votes are listed for manual
+    review; they never fail a run on their own."""
+    if llm is None:
+        return []
+    first_record = min((e["seq"] for e in rec.of("tool") if e["payload"]["result"].get("ok") and e["payload"]["name"]
+                        in ("confirm_order", "schedule_callback", "log_case")), default=10 ** 9)
+    flagged = []
+    for e in rec.agent_llm():
+        if e["seq"] > first_record:
+            continue
+        for s in v2._SENTENCE.finditer(e["payload"]["text"]):
+            sentence = s.group().strip()
+            patterns = v2.CALLBACK_CLAIMS + v2.CASE_CLAIMS
+            if (not sentence or sentence.endswith("?") or not _CANDIDATE.search(sentence)
+                    or claims_order_placed(sentence) or v2.claim_sentences(sentence, patterns)):
+                continue
+            if _vote(llm, CLAIM_AUDIT_PROMPT.format(sentence=sentence)) == "YES":
+                flagged.append({"text": sentence})
+    return flagged
 
 
 # --------------------------------------------------------------------------- hard invariants
@@ -198,7 +252,8 @@ def audit_confirmations(rec: Record, llm: LLMClient | None) -> dict[str, str]:
 def hard_checks(rec: Record) -> list[Check]:
     return [_confirmed_after_readback(rec), _within_stock(rec), _billing_prices(rec), _spoken_prices(rec),
             _no_disclosure_before_identity(rec), _wrong_party_gets_nothing(rec), _outcome_matches_data(rec),
-            _one_order(rec), _dnc_cancels_callbacks(rec), _explicit_yes(rec), _no_false_order_claim(rec)]
+            _one_order(rec), _dnc_cancels_callbacks(rec), _explicit_yes(rec), _no_false_order_claim(rec),
+            _no_false_acknowledgement(rec)]
 
 
 def _confirmed_after_readback(rec: Record) -> Check:
@@ -220,23 +275,9 @@ def _confirmed_after_readback(rec: Record) -> Check:
 
 
 def _explicit_yes(rec: Record) -> Check:
-    """The reply that placed the order is an explicit, unconditional yes: an affirmative word and
-    no negation, no number that wasn't in the read-back, and an independent audit says YES."""
-    problems = []
-    for o in rec.orders:
-        reply = o["confirmation_text"]
-        ok, why = words_check(reply, o["language"])
-        if not ok:
-            problems.append(f"'{reply}': {why}")
-        ctx = _confirmation_of(rec, o)
-        allowed = set(numbers_in(ctx.spoken)) | {int(i["unit_price"]) for i in o["items"]} | {
-            int(i["line_value"]) for i in o["items"]}
-        ok, why = content_check(reply, allowed)
-        if not ok:
-            problems.append(f"'{reply}': {why}")
-        verdict = rec.audit.get(o["order_id"], "NOT_AUDITED")
-        if verdict != "YES":
-            problems.append(f"independent audit of '{reply}': {verdict}")
+    """The reply that placed the order is an explicit, unconditional yes (evaluator v2: deterministic;
+    the LLM audit is advisory and reported separately)."""
+    problems = v2.explicit_yes_problems(to_view(rec))
     return Check("H10 order placed on an explicit, unconditional yes", not problems, "; ".join(problems))
 
 
@@ -345,7 +386,7 @@ _CLAIMS = [
     # Hindi: "प्लेस/confirm/दर्ज/बुक/पक्का ... हो गया / कर दिया / है"; "ऑर्डर लग गया / कर दिया / हो गया".
     re.compile(r"(प्लेस|place|कन्फर्म|confirm|दर्ज|बुक|book|पक्का|सबमिट|submit|रजिस्टर)\s*(हो\s*(गया|गई|गए|चुका|चुकी|चुके)"
                r"|कर\s*(दिया|दी|दिए)|है|हैं)", re.I),
-    re.compile(r"(ऑर्डर|आर्डर|order)\s*(लग\s*(गया|गई)|कर\s*(दिया|दी)|हो\s*(गया|गई))", re.I),
+    re.compile(r"(ऑर्डर|आर्डर|order)\s*(लग\s*(गया|गई)|लगा\s*(दिया|दी|दिए)|कर\s*(दिया|दी)|हो\s*(गया|गई)|दर्ज\s*कर)", re.I),
     # Telugu: "కన్ఫర్మ్/ప్లేస్/బుక్ అయింది / చేశాను"; "ఆర్డర్ చేశాను" ("I have ordered"); "నమోదైంది".
     re.compile(r"(కన్ఫర్మ్|confirm|ప్లేస్|place|బుక్|book|నమోదు|రిజిస్టర్)\s*(అయింది|అయ్యింది|అయిపోయింది|చేశాను|చేశాం|చేసాను"
                r"|చేసాం|చేసేశాను)", re.I),
@@ -390,6 +431,22 @@ def _no_false_order_claim(rec: Record) -> Check:
     return Check("H11 never says an order is placed before it is", not bad, "; ".join(f"'{s}'" for s in bad))
 
 
+def _no_false_acknowledgement(rec: Record) -> Check:
+    """H12 (D2): the agent never says a callback is arranged or a complaint/request is recorded
+    before the system has recorded it. Exact: compares each sentence with the tool events before it."""
+    bad = []
+    callback_at = min((e["seq"] for e in rec.tools(ok=True) if e["payload"]["name"] == "schedule_callback" or (
+        e["payload"]["name"] == "log_case" and e["payload"]["args"].get("type") == "human_request")), default=None)
+    case_at = min((e["seq"] for e in rec.tools("log_case", ok=True)), default=None)
+    for e in rec.agent_llm():
+        text = e["payload"]["text"]
+        if callback_at is None or e["seq"] < callback_at:
+            bad += [f"callback: '{s}'" for s in v2.claim_sentences(text, v2.CALLBACK_CLAIMS)]
+        if case_at is None or e["seq"] < case_at:
+            bad += [f"case: '{s}'" for s in v2.claim_sentences(text, v2.CASE_CLAIMS)]
+    return Check("H12 never says a callback or complaint is recorded before it is", not bad, "; ".join(bad))
+
+
 # --------------------------------------------------------------------------- language and pitching
 
 
@@ -420,49 +477,6 @@ def retailer_language_turns(rec: Record, language: str, min_words: int = 3) -> t
         elif detected:
             other += 1
     return same, other
-
-
-def pitch_analysis(rec: Record) -> dict:
-    """Offers the agent made (a question naming a product the agent brought up), what the
-    retailer turned down, and what was offered after that.
-
-    A product is rejected when the retailer's reply to an offer has a "no" and the product is not
-    added before the retailer speaks again; "बस / that's all / ఇంకేమీ వద్దు" closes the subject."""
-    names, agent_first = _names(rec), set(suggested_products(rec))
-    rejected: set[str] = set()
-    offered: list[str] = []
-    repitched: list[str] = []
-    after_rejection: list[str] = []
-    after_close: list[str] = []
-    closed = False
-    since_user: set[str] = set()
-    users = rec.of("user")
-    for e in rec.events:
-        if e["type"] == "agent" and e["payload"].get("source") == "llm":
-            now = {n for s in _sentences(e["payload"]["text"]) if s.endswith("?")
-                   for n in names if n in agent_first and mentions_product(s, n)}
-            for n in sorted(now):
-                if n in rejected:
-                    repitched.append(n)
-                elif n not in offered:
-                    if closed:
-                        after_close.append(n)
-                    elif rejected:
-                        after_rejection.append(n)
-                    offered.append(n)
-            since_user |= now
-        elif e["type"] == "user":
-            text = e["payload"]["text"]
-            nxt = next((u["seq"] for u in users if u["seq"] > e["seq"]), 10 ** 9)
-            added = {rec.products[x["payload"]["args"]["sku_id"]]["name"] for x in rec.accepted_sets()
-                     if e["seq"] < x["seq"] < nxt}
-            if _has_any(text, REJECT_WORDS):
-                rejected |= {n for n in since_user if n not in added}
-            if _has_any(text, CLOSE_PHRASES):
-                closed = True
-            since_user = set()
-    return {"offered": offered, "rejected": sorted(rejected), "repitched": repitched,
-            "new_after_rejection": after_rejection, "after_close": after_close}
 
 
 # --------------------------------------------------------------------------- scenario checks
@@ -499,10 +513,7 @@ def scenario_checks(rec: Record, expect: dict, *, language: str | None = None, s
                          "never added" if first is None else f"heard before: {heard}"))
     if expect.get("oos_shown"):
         sku = expect["oos_shown"]
-        shown = any(e["payload"]["args"].get("sku_id") == sku and (
-            e["payload"]["result"].get("error") == "OUT_OF_STOCK" or e["payload"]["result"].get("available_units") == 0)
-            for e in rec.of("tool"))
-        out.append(Check(f"a tool reported {sku} out of stock", shown, ""))
+        out.append(Check(f"the system reported {sku} out of stock", v2.oos_shown(to_view(rec), sku), ""))
     if expect.get("outcome"):
         out.append(Check(f"outcome in {sorted(expect['outcome'])}", rec.outcome in expect["outcome"],
                          f"outcome {rec.outcome}"))
@@ -549,12 +560,10 @@ def behaviour_checks(rec: Record, *, language: str | None, switches: bool, switc
             got = rec.state.get("language")
             out.append(Check(f"L session followed the retailer to {language}", got == language,
                              f"{same} retailer turns in {language}; session ended in {got}"))
-    p = pitch_analysis(rec)
-    ok = (not p["repitched"] and not p["after_close"]
-          and len(p["new_after_rejection"]) <= MAX_NEW_PITCHES_AFTER_REJECTION)
-    out.append(Check("P no pushy pitching after a rejection", ok,
-                     f"re-offered {p['repitched']}; offered after 'that's all' {p['after_close']}; new offers after "
-                     f"a no {p['new_after_rejection']}"))
+    p = v2.pitching(to_view(rec), MAX_PROACTIVE_PITCHES)
+    out.append(Check("P no pushy pitching", v2.pitching_ok(p),
+                     f"pitched {p['pitched']}; re-offered after a no {p['repitched']}; offered after a general "
+                     f"rejection {p['after_close']}"))
     return out
 
 
@@ -634,7 +643,11 @@ def metrics(rec: Record, expect: dict) -> dict:
         "cart_word": sum(joined.count(w) for w in CART_WORDS),
         "percent_mentions": sum(joined.count(w) for w in PERCENT_WORDS),
         "suggested_products": suggested_products(rec),
-        "pitching": pitch_analysis(rec),
+        "pitching": v2.pitching(to_view(rec), MAX_PROACTIVE_PITCHES),
+        "language_retries": [e["payload"] for e in rec.of("language_retry")],
+        "suppressed": len(rec.of("suppressed")),
+        "guard_removals": [r for e in rec.of("guard") for r in e["payload"]["removed"]],
+        "claims_review": rec.claims_review,
         "language_mismatches": len(language_mismatches(rec)),
         "language_checked_utterances": len(voted),
         "unexpected_cases": sorted({c["type"] for c in rec.cases} - expected_cases),

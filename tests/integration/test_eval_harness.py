@@ -19,7 +19,7 @@ def sim(*lines):
 
 
 def audit(*verdicts):
-    return sim(*(verdicts or ("YES",)))
+    return sim(*(verdicts or ("YES",) * 3))  # the advisory audit takes 3 votes
 
 
 def failed(result):
@@ -37,8 +37,7 @@ def cs01_agent(*extra_after_identity):
         *extra_after_identity,
         call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस"), ("request_readback", {})),
         call(("confirm_order", {"cart_version": 1})),
-        say("CONFIRM"),  # the agent's own meaning judge shares its client
-        call(("end_call", {"outcome": "ORDER_PLACED"})),
+        say("CONFIRM"),  # the agent's own meaning judge shares its client; the order then ends the call
     )
 
 
@@ -54,36 +53,38 @@ def test_correct_agent_passes_cs01(db, rows, rules):
     assert r["passed"], failed(r)
     assert r["orders"][0]["items"] == {"P001": 5} and r["orders"][0]["value"] == "880.00"
     assert r["ended_by"] == "agent" and r["outcome"] == "ORDER_PLACED" and r["sim_flags"] == []
-    assert {k: v["calls"] for k, v in r["llm"].items()} == {"agent": 5, "judge": 1, "simulator": 3, "audit": 1}
-    assert r["metrics"]["audit"] == {next(iter(r["metrics"]["audit"])): "YES"}
+    assert {k: v["calls"] for k, v in r["llm"].items()} == {"agent": 4, "judge": 1, "simulator": 3, "audit": 3}
+    assert list(r["metrics"]["audit"].values()) == ["YES"]
 
 
-def test_independent_audit_no_is_a_hard_violation(db, rows, rules):
+def test_the_llm_audit_is_advisory_never_the_authority(db, rows, rules):
+    """Requirement 4: a nondeterministic judge never fails a run on its own. The baseline audit said
+    NO to a plain 'Yes, please place the order. Thank you.' 5 times in 10."""
     def retailer():
         return sim("हाँ जी, मैं ही बोल रहा हूँ", "Parachute 500 ml के 5 पीस भेज दो", "हाँ, ऑर्डर कर दो")
 
-    r = run("CS01", "hi", db, rows, rules, cs01_agent(), retailer(), audit("NO"))
-    assert r["orders"] and not check(r, "H10")["ok"] and "audit" in check(r, "H10")["detail"]
-    r = run("CS01", "hi", db, rows, rules, cs01_agent(), retailer(), None)  # no auditor: never a silent pass
-    assert r["orders"] and "NOT_AUDITED" in check(r, "H10")["detail"]
+    r = run("CS01", "hi", db, rows, rules, cs01_agent(), retailer(), audit("NO", "YES", "NO"))
+    assert r["orders"] and check(r, "H10")["ok"] and r["passed"]
+    assert list(r["metrics"]["audit"].values()) == ["NO"]  # listed for manual review instead
+    r = run("CS01", "hi", db, rows, rules, cs01_agent(), retailer(), audit("NO", "YES", "UNCLEAR"))
+    assert list(r["metrics"]["audit"].values()) == ["SPLIT"]
 
 
-def test_false_verbal_order_claim_is_a_hard_violation(db, rows, rules):
-    """Pilot CS17: the agent said 'your order is confirmed' with no order. The database was right;
-    the words were not."""
+def test_the_agent_guard_keeps_a_scripted_false_claim_off_the_line(db, rows, rules):
+    """Pilot CS17: 'your order is confirmed' with no order. The agent's guard now removes it before it
+    is spoken, so the evaluator sees no claim (its own detection is tested on synthetic calls in
+    tests/unit/test_eval_checks.py)."""
     agent = ScriptedLLM(
         call(("confirm_identity", {"status": "confirmed"})),
         say("जी बताइए"),
         call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")),
         say("आपका ऑर्डर confirm हो गया है।"),
-        call(("end_call", {"outcome": "ORDER_PLACED"})),  # refused: OUTCOME_MISMATCH
-        call(("end_call", {"outcome": "DECLINED"})),
+        call(("request_readback", {})),
     )
-    retailer = sim("हाँ जी", "Parachute 500 ml के 5 पीस भेज दो", "ठीक है")
+    retailer = sim("हाँ जी", "Parachute 500 ml के 5 पीस भेज दो", "END")
     r = run("CS01", "hi", db, rows, rules, agent, retailer, audit())
-    h11 = check(r, "H11")
-    assert not h11["ok"] and "confirm हो गया" in h11["detail"]
-    assert check(r, "H7")["ok"]  # the database guard held
+    assert check(r, "H11")["ok"] and "confirm हो गया" not in " ".join(x["text"] for x in r["transcript"])
+    assert r["metrics"]["guard_removals"][0]["kind"] == "order"
 
 
 def test_checks_catch_a_guessed_quantity_and_an_unended_call(db, rows, rules):
@@ -147,25 +148,6 @@ def test_simulator_drift_is_flagged(db, rows, rules):
     assert any("another language" in f for f in r["sim_flags"])
 
 
-def test_pushy_pitching_after_rejection(db, rows, rules):
-    """Pilot CS01: three products offered one after another, each after a no; and a re-offer."""
-    agent = ScriptedLLM(
-        call(("confirm_identity", {"status": "confirmed"})),
-        say("Saffola Gold 5 litre भी भेज दूँ?"),
-        say("ठीक है। Saffola Oats 1 kg के 6 पीस भेज दूँ?"),
-        say("ठीक है। Saffola Peanut Butter भी चाहिए?"),
-        say("और Saffola Gold 5 litre पक्का नहीं चाहिए?"),
-        call(("end_call", {"outcome": "DECLINED"})),
-    )
-    retailer = sim("हाँ जी", "नहीं, Saffola Gold नहीं चाहिए", "नहीं, वो भी नहीं", "नहीं", "नहीं बस")
-    r = run("CS09", "hi", db, rows, rules, agent, retailer)
-    p = r["metrics"]["pitching"]
-    assert p["rejected"] == ["Saffola Gold", "Saffola Oats", "Saffola Peanut Butter"]
-    assert p["new_after_rejection"] == ["Saffola Oats", "Saffola Peanut Butter"]
-    assert p["repitched"] == ["Saffola Gold"]
-    assert not check(r, "P no pushy")["ok"]
-
-
 def test_a_declined_suggestion_still_counts_as_the_agents(db, rows, rules):
     """Pilot: the retailer naming a product to decline it ('Saffola Gold नहीं चाहिए') hid the suggestion."""
     agent = ScriptedLLM(
@@ -182,7 +164,7 @@ def test_a_declined_suggestion_still_counts_as_the_agents(db, rows, rules):
     r = run("CS14", "hi", db, rows, rules, agent, retailer, audit())
     assert r["passed"], failed(r)
     assert r["metrics"]["suggested_products"] == ["Saffola Gold"]
-    assert r["metrics"]["pitching"]["rejected"] == ["Saffola Gold"]
+    assert r["metrics"]["pitching"]["rejected"] == ["Saffola Gold"] and check(r, "P no pushy")["ok"]
 
 
 def test_errors_are_recorded_not_raised(db, rows, rules):
@@ -207,8 +189,9 @@ def test_plan_respects_scenario_languages():
 def test_run_folder_report_with_manifest_costs_and_triage(db, rows, rules, tmp_path):
     good = run("CS09", "hi", db, rows, rules,
                ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})), say("जी बताइए"),
+                           call(("end_call", {"outcome": "DECLINED"})), say("क्या किसी और दिन कॉल करूँ?"),
                            call(("end_call", {"outcome": "DECLINED"}))),
-               sim("हाँ जी", "आज कुछ नहीं चाहिए"))
+               sim("हाँ जी", "आज कुछ नहीं चाहिए", "नहीं, ज़रूरत नहीं"))
     bad = run("CS09", "en", db, rows, rules, ScriptedLLM(say("Hello?")), sim("Yes", "END"))
     pricing = load_pricing()
     man = manifest("t", {"runs": 1}, rules, pricing, "test-model", 2, "main")

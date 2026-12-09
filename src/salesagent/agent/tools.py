@@ -4,6 +4,11 @@ Every tool call is one database transaction. A refused call returns
 {"ok": false, "error": CODE, "message": ..., hints} so the LLM can recover, never an
 exception. Rules that protect money read the system's own transcript of the retailer
 (state.user_turns), never an argument the LLM supplies (ADR-006).
+
+Consequential outcomes are said by the backend, not the LLM (ADR-016): a placed order, a booked
+callback, a registered complaint and a do-not-call request are confirmed to the retailer from
+templates (effects "speak" ends the turn, "say" continues it), and the call ends where the
+outcome is final.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from salesagent.agent import templates
-from salesagent.agent.confirmation import MeaningJudge, judge_reply, words_check
+from salesagent.agent.confirmation import MeaningJudge, _has_any, judge_reply, words_check
 from salesagent.agent.numbers import numbers_in
 from salesagent.agent.stages import allowed_tools
 from salesagent.agent.state import CallState, PendingReconfirm, Readback
@@ -27,7 +32,7 @@ from salesagent.config import BusinessRules
 from salesagent.db import models as m
 from salesagent.domain import cart as carts
 from salesagent.domain import cases, inventory, orders, sessions
-from salesagent.domain.catalog import alternatives, check_unit, get_product, mentions_product
+from salesagent.domain.catalog import alternatives, check_unit, get_product, mentions_product, pack_key, pack_mentions
 from salesagent.domain.clock import IST
 from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES
@@ -36,6 +41,8 @@ from salesagent.recommend.rules import History, suggest_quantity
 log = logging.getLogger(__name__)
 _SKUS = [f"P{n:03d}" for n in range(1, 21)]
 OUTCOMES = ["ORDER_PLACED", "DECLINED", "CALLBACK_SCHEDULED", "ESCALATED", "WRONG_PARTY", "DO_NOT_CALL", "DROPPED"]
+DOZEN_WORDS = {"dozen", "darjan", "दर्जन", "डज़न", "డజను", "డజన్"}
+HALF_WORDS = {"half", "aadha", "आधा", "आधी", "అర"}
 
 SCHEMAS: dict[str, dict] = {
     "confirm_identity": {
@@ -45,7 +52,8 @@ SCHEMAS: dict[str, dict] = {
     },
     "set_cart_item": {
         "description": "Set ONE product's quantity to an absolute number (0 removes it). Call it once per product; "
-                       "if the retailer names several products, call it once for each.",
+                       "if the retailer names several products, call it once for each. The retailer must have said "
+                       "the pack and the quantity (or said yes to yours); otherwise ask.",
         "parameters": {"type": "object", "required": ["sku_id", "quantity", "unit", "raw_phrase"], "properties": {
             "sku_id": {"type": "string", "enum": _SKUS},
             "quantity": {"type": "integer", "minimum": 0, "description": "Final quantity, not a difference."},
@@ -62,24 +70,26 @@ SCHEMAS: dict[str, dict] = {
     },
     "request_readback": {
         "description": "When the retailer has finished ordering (or asks to hear the order again), read the full "
-                       "order back. It is spoken automatically, word for word.",
+                       "order back. It is spoken automatically, word for word. Never read the order back yourself.",
         "parameters": {"type": "object", "properties": {}},
     },
     "confirm_order": {
-        "description": "Place the order after the retailer clearly agreed to the read-back.",
+        "description": "Place the order after the retailer clearly agreed to the read-back. On success the system "
+                       "confirms the order to the retailer and ends the call.",
         "parameters": {"type": "object", "required": ["cart_version"],
                        "properties": {"cart_version": {"type": "integer"}}},
     },
     "schedule_callback": {
-        "description": "Book a call back at a time the retailer chose. Ask for the time first; never invent one.",
-        "parameters": {"type": "object", "required": ["due_at", "reason", "assignee"], "properties": {
+        "description": "Book a call back from you at a time the retailer chose. Ask for the time first; never "
+                       "invent one. The system confirms the time to the retailer. For a call from a person, use "
+                       "log_case human_request instead.",
+        "parameters": {"type": "object", "required": ["due_at", "reason"], "properties": {
             "due_at": {"type": "string", "description": "ISO 8601 in IST, e.g. 2026-11-20T17:00:00+05:30"},
-            "reason": {"type": "string"},
-            "assignee": {"type": "string", "enum": ["ai", "human"]}}},
+            "reason": {"type": "string"}}},
     },
     "log_case": {
         "description": "Record a complaint, a request for a person, a discount request, or competitor/market "
-                       "information. Not for a simple 'I don't want X'.",
+                       "information. Not for a simple 'I don't want X'. The system tells the retailer it is noted.",
         "parameters": {"type": "object", "required": ["type", "summary"], "properties": {
             "type": {"type": "string",
                      "enum": ["complaint", "human_request", "discount_request", "market_insight", "other"]},
@@ -116,7 +126,7 @@ class ToolExecutor:
         self.mode, self.judge, self.clock = mode, judge, clock
 
     def run(self, name: str, args: dict[str, Any]) -> tuple[dict, dict]:
-        """Returns (result for the LLM, effects for the conversation: speak / language / end)."""
+        """Returns (result for the LLM, effects for the conversation: speak / say / language / end)."""
         effects: dict[str, Any] = {}
         if self.state.stage == "ENDED":
             return DomainError("CALL_ENDED", "The call has ended.").to_result(), effects
@@ -140,6 +150,23 @@ class ToolExecutor:
             log.exception("tool %s failed with %r", name, args)
             return DomainError("INTERNAL_ERROR", f"{name} failed ({type(e).__name__}). Apologise briefly and "
                                                  "continue; do not claim it succeeded.").to_result(), effects
+
+    # ------------------------------------------------------------------ backend-authorised speech
+
+    def _say(self, effects: dict, key: str, **values) -> str:
+        """A sentence said now, after which the turn continues (an acknowledgement)."""
+        text = templates.say(self.state.language, key, **values)
+        effects.setdefault("say", []).append(text)
+        return text
+
+    def _finish(self, s, effects: dict, outcome: str, text: str) -> None:
+        """End the call with a final, backend-authorised sentence."""
+        call = sessions.end_session(s, self.session_id, outcome, self.clock())
+        self.state.outcome, self.state.stage = call.outcome, "ENDED"
+        effects["speak"], effects["end"] = text, True
+
+    def _when(self, due: dt.datetime) -> str:
+        return templates.when(self.state.language, due, self.clock())
 
     # ------------------------------------------------------------------ identity
 
@@ -172,39 +199,100 @@ class ToolExecutor:
             if e.code == "OUT_OF_STOCK":
                 e.hints["alternatives"] = alternatives(s, self.distributor_id, sku_id, self.rules.substitutes.order)
             raise
-        if quantity and sku_id not in self.state.cart.lines:
+        current = self.state.cart.lines.get(sku_id)
+        pending = self.state.pending_reconfirm
+        answering_reconfirm = pending is not None and pending.sku_id == sku_id
+        if quantity and current is None:
             self._require_retailer_asked(product)
+        if quantity and not answering_reconfirm:
+            if current is None:
+                self._require_pack_stated(s, product)
+            if current is None or current.quantity != quantity:
+                self._require_quantity_stated(product, quantity)
         avg = getattr(self._history(s, sku_id), "avg_monthly_qty", 0)
         if quantity and quantity > carts.reconfirm_threshold(avg, self.rules):
             self._require_reconfirmation(product, quantity)
         cart = self.state.cart
+        was_confirming = self.state.stage == "CONFIRM"
         line = carts.set_item(s, cart, distributor_id=self.distributor_id, sku_id=sku_id, quantity=quantity,
                               unit_said=unit, raw_phrase=raw_phrase, retailer_words=self.state.last_user_text,
                               substitutes_order=self.rules.substitutes.order)
         self.state.pending_reconfirm = None
         self.state.readback = None  # any change invalidates a read-back (§5 rule 3)
-        if self.state.stage == "CONFIRM":
+        if was_confirming:
             self.state.stage = "ORDER"
         quote = carts.quote(s, cart, self.distributor_id) if cart.lines else None
-        return {"ok": True, "cart_version": cart.version,
-                "line": None if line is None else {"sku_id": sku_id, "quantity": line.quantity},
-                "cart_total_inr": str(quote.total_inr) if quote else "0"}
+        result = {"ok": True, "cart_version": cart.version,
+                  "line": None if line is None else {"sku_id": sku_id, "quantity": line.quantity},
+                  "cart_total_inr": str(quote.total_inr) if quote else "0"}
+        if was_confirming:
+            result["note"] = ("The order changed after the read-back. Call request_readback now; never read it back "
+                              "yourself.")
+        return result
+
+    def _evidence_turns(self, product: m.Product) -> list[str]:
+        """The retailer's turns from the last one that named this product up to now: an answer to a
+        clarifying question ("which one?" -> "200 ml") belongs to the request it clarifies."""
+        turns = [t.text for t in self.state.user_turns]
+        named = [i for i, t in enumerate(turns) if mentions_product(t, product.product_name)]
+        return turns[named[-1]:] if named else turns[-1:]
+
+    def _said_yes_to_agent(self) -> bool:
+        return words_check(self.state.last_user_text, self.state.language)[0]
 
     def _require_retailer_asked(self, product: m.Product) -> None:
-        """A new line needs the retailer's own words behind it: they named the product, or said
-        yes to the agent's suggestion of it, or are answering a reconfirmation about it.
-        (Phase 4 real-LLM run: 'Parachute 500 ml के 2 पीस भी' made the model add Oats too.)"""
-        said, p = self.state.last_user_text, self.state.pending_reconfirm
-        if mentions_product(said, product.product_name):
+        """A new line needs the retailer's own words behind it: they named the product in this call,
+        or said yes to the agent's suggestion of it, or are answering a reconfirmation about it.
+        (Phase 4 real-LLM run: 'Parachute 500 ml के 2 पीस भी' made the model add Oats too. Phase 5
+        baseline: requiring the name in the *last* turn refused answers to the agent's own
+        questions 30 times, e.g. "how many pieces?" -> "12 pieces".)"""
+        p = self.state.pending_reconfirm
+        if any(mentions_product(t.text, product.product_name) for t in self.state.user_turns):
             return
         if p and p.sku_id == product.sku_id:
             return
-        if words_check(said, self.state.language)[0] and mentions_product(self.state.last_agent_text,
-                                                                           product.product_name):
+        if self._said_yes_to_agent() and mentions_product(self.state.last_agent_text, product.product_name):
             return
         raise DomainError("ITEM_NOT_REQUESTED",
                           f"The retailer has not asked for {product.product_name} {product.pack_size_label} in their "
                           "own words. Ask them before adding it.")
+
+    def _require_pack_stated(self, s, product: m.Product) -> None:
+        """For a product sold in several packs, the retailer must have said which one (or said yes
+        to a question naming it). Baseline CS12: 'small Parachute bottle' was added as 200 ml."""
+        packs = s.scalars(select(m.Product.pack_size_label).where(m.Product.product_name == product.product_name)).all()
+        key = pack_key(product.pack_size_label)
+        if len(packs) < 2 or key is None:
+            return
+        heard = set().union(*(pack_mentions(t) for t in self._evidence_turns(product)))
+        if key in heard:
+            return
+        agent_offered = key in pack_mentions(self.state.last_agent_text)
+        if agent_offered and (self._said_yes_to_agent() or key[0] in numbers_in(self.state.last_user_text)):
+            return  # "Saffola Gold 5 litre, 6 packs?" -> "yes"; or "200, 500 or 1 litre?" -> "500 वाला"
+        options = ", ".join(sorted(packs))
+        raise DomainError("PACK_NOT_STATED", f"{product.product_name} comes in {options}. Ask which pack they "
+                                             "want; do not choose for them.", packs=sorted(packs))
+
+    def _require_quantity_stated(self, product: m.Product, quantity: int) -> None:
+        """A quantity must come from the retailer: said in their words for this product, or agreed to
+        when the agent proposed it. Never inferred (baseline CS11: 'a few more than last time' -> 2)."""
+        turns = self._evidence_turns(product)
+        said = {n for t in turns for n in numbers_in(t)}
+        if quantity in said:
+            return
+        words = {w for t in turns for w in t.lower().split()}
+        if words & DOZEN_WORDS:
+            multiples = {12 * int(n) for n in said if float(n).is_integer()} | {12}
+            if words & HALF_WORDS:
+                multiples.add(6)
+            if quantity in multiples:
+                return
+        if self._said_yes_to_agent() and quantity in numbers_in(self.state.last_agent_text):
+            return
+        raise DomainError("QUANTITY_NOT_STATED", f"The retailer has not said {quantity} for {product.product_name} "
+                                                 f"{product.pack_size_label}. Ask how many {product.selling_unit}s "
+                                                 "they want; never work it out yourself.")
 
     def _require_reconfirmation(self, product: m.Product, quantity: int) -> None:
         """§7b: an unusual quantity is accepted only once the retailer's own next turn restates it."""
@@ -262,21 +350,44 @@ class ToolExecutor:
                                        status="completed" if self.mode != "voice" else "pending",
                                        turn_index=len(self.state.user_turns))
         self.state.stage = "CONFIRM"
+        self.state.confirm_refusals = 0
         effects["speak"] = text
         return {"ok": True, "cart_version": quote.cart_version,
                 "note": "The read-back was spoken word for word. Do not repeat it; wait for the retailer's answer."}
 
+    def _read_back_instead(self, s, effects, why: str) -> dict:
+        """Attempting to commit or close an order without a valid read-back: the backend reads the
+        current order back rather than just refusing (baseline S5/CS17: the LLM imitated the
+        read-back, skipped confirm_order and told the retailer the order was placed)."""
+        self._request_readback(s, effects)
+        return {"ok": False, "error": "READBACK_REQUIRED",
+                "message": f"{why} The current order was just read back to the retailer, word for word. Wait for "
+                           "their clear yes, then call confirm_order. Never say the order is placed."}
+
+    def _order_products(self, s) -> set[str]:
+        return {get_product(s, sku).product_name for sku in self.state.cart.lines}
+
     def _confirm_order(self, s, effects, cart_version: int):
         st, rb = self.state, self.state.readback
-        if cart_version != st.cart.version:
-            raise DomainError("STALE_CART_VERSION", f"The order is now at version {st.cart.version}; read it back.")
-        if rb is None or rb.version != cart_version or rb.status != "completed":
-            raise DomainError("READBACK_INCOMPLETE", "The full read-back has not been heard; call request_readback.")
+        if rb is None or cart_version != st.cart.version or rb.version != st.cart.version or rb.status != "completed":
+            if not st.cart.lines:
+                raise DomainError("EMPTY_CART", "There is nothing in the order.")
+            return self._read_back_instead(s, effects, "The retailer has not heard the current order read back.")
         if len(st.user_turns) <= rb.turn_index:
             raise DomainError("NO_EXPLICIT_YES", "The retailer has not answered the read-back yet.")
         verdict = judge_reply(question=rb.text, reply=st.last_user_text, language=st.language,
-                              allowed_numbers=set(rb.numbers), judge=self.judge)
+                              allowed_numbers=set(rb.numbers), judge=self.judge,
+                              order_products=self._order_products(s))
         if not verdict.ok:
+            st.confirm_refusals += 1
+            limit = self.rules.conversation.max_confirm_refusals
+            if st.confirm_refusals >= limit:
+                return self._hand_over_unconfirmed(s, effects)
+            if st.confirm_refusals == limit - 1:
+                quote = carts.quote(s, st.cart, self.distributor_id)
+                effects["speak"] = templates.say(st.language, "confirm_prompt", total=templates.inr(quote.total_inr))
+                return {"ok": False, "error": "NO_EXPLICIT_YES", "checks": verdict.checks,
+                        "message": "A direct yes-or-no question about the order was just asked. Wait for the answer."}
             raise DomainError("NO_EXPLICIT_YES", "That was not a clear yes. Ask directly: shall I place the order, "
                                                  "yes or no?", checks=verdict.checks)
         try:
@@ -288,41 +399,89 @@ class ToolExecutor:
             if e.code in ("STOCK_CHANGED", "PRICE_CHANGED"):
                 st.readback, st.stage = None, "ORDER"
             raise
-        st.order_id, st.order_value_inr, st.stage = str(order.order_id), str(order.order_value_inr), "CLOSE"
-        return {"ok": True, "order_id": st.order_id, "order_value_inr": st.order_value_inr}
+        st.order_id, st.order_value_inr = str(order.order_id), str(order.order_value_inr)
+        self._finish(s, effects, "ORDER_PLACED", templates.closing(st.language, "ORDER_PLACED", order.order_value_inr))
+        return {"ok": True, "order_id": st.order_id, "order_value_inr": st.order_value_inr,
+                "note": "Order placed; the confirmation was spoken and the call has ended."}
+
+    def _hand_over_unconfirmed(self, s, effects) -> dict:
+        """F8: after repeated unclear answers to the same read-back, stop asking. A person calls to
+        confirm; nothing is ordered (baseline CS17/te: ten identical questions, then a dropped call)."""
+        st = self.state
+        quote = carts.quote(s, st.cart, self.distributor_id)
+        cases.log_case(s, session_id=self.session_id, retailer_id=self.retailer_id, case_type="human_request",
+                       summary=f"Order of ₹{templates.inr(quote.total_inr)} could not be confirmed by phone after "
+                               f"{st.confirm_refusals} attempts; please call to confirm.",
+                       sku_ids=sorted(st.cart.lines), verified_party=st.identity_confirmed, now=self.clock(),
+                       rules=self.rules)
+        st.flags["human_request"] = True
+        cb = cases.pending_callback(s, self.session_id)
+        self._finish(s, effects, "ESCALATED",
+                     templates.say(st.language, "closing_unconfirmed", when=self._when(cb.due_at)))
+        return {"ok": False, "error": "HANDED_TO_PERSON",
+                "message": "The order could not be confirmed; a person will call back. The call has ended."}
 
     # ------------------------------------------------------------------ cases and call control
 
-    def _schedule_callback(self, s, effects, due_at: str, reason: str, assignee: str):
+    def _schedule_callback(self, s, effects, due_at: str, reason: str):
         try:
             when = dt.datetime.fromisoformat(due_at)
         except ValueError:
             raise DomainError("INVALID_TIME", "due_at must be an ISO 8601 date-time.") from None
         when = when if when.tzinfo else when.replace(tzinfo=IST)
+        # Callbacks the LLM books are the AI's own; a person is reached only through log_case
+        # human_request (baseline A3: 14 'call me later' callbacks were given to a sales rep).
         cb = cases.schedule_callback(s, session_id=self.session_id, retailer_id=self.retailer_id, due_at=when,
-                                     reason=reason, assignee=assignee, now=self.clock(), rules=self.rules)
+                                     reason=reason, assignee="ai", now=self.clock(), rules=self.rules)
         self.state.flags["callback"] = True
-        result = {"ok": True, "callback_id": cb.id, "due_at": cb.due_at.astimezone(IST).isoformat()}
-        if self.state.cart.lines:
-            # An order is in progress: finish it (read back, confirm) before closing. Moving to
-            # CLOSE here stranded the items with no way to read them back (review P4).
-            result["note"] = "Callback booked. Finish the current order first: read it back and get a yes."
-        elif self.state.stage != "CONFIRM":
-            self.state.stage = "CLOSE"
+        self.state.callback_at = cb.due_at.astimezone(IST).isoformat()
+        result = {"ok": True, "callback_id": cb.id, "due_at": self.state.callback_at}
+        if self.state.cart.lines and not self.state.order_id:
+            # An order is in progress: finish it (read back, confirm) before closing (review P4).
+            said = self._say(effects, "ack_callback", when=self._when(cb.due_at))
+            result["note"] = f"Said to the retailer: '{said}'. Finish the current order: read it back and get a yes."
+        else:
+            self._finish(s, effects, "CALLBACK_SCHEDULED",
+                         templates.say(self.state.language, "closing_callback", when=self._when(cb.due_at)))
+            result["note"] = "The time was confirmed to the retailer and the call has ended."
         return result
 
     def _log_case(self, s, effects, type: str, summary: str, sku_ids: list[str] | None = None):
+        first = not self.state.flags.get(type)
         case = cases.log_case(s, session_id=self.session_id, retailer_id=self.retailer_id, case_type=type,
                               summary=summary, sku_ids=sku_ids, verified_party=self.state.identity_confirmed,
                               now=self.clock(), rules=self.rules)
         self.state.flags[type] = True
-        return {"ok": True, "case_id": case.id, "needs_human": case.needs_human}
+        result = {"ok": True, "case_id": case.id, "needs_human": case.needs_human}
+        if type == "human_request":
+            cb = cases.pending_callback(s, self.session_id)
+            if not self.state.cart.lines or self.state.order_id:
+                self._finish(s, effects, "ESCALATED",
+                             templates.say(self.state.language, "closing_human", when=self._when(cb.due_at)))
+                result["note"] = "A person will call back; this was told to the retailer and the call has ended."
+                return result
+            said = self._say(effects, "ack_human", when=self._when(cb.due_at))
+        elif first:
+            said = self._say(effects, f"ack_{type}")
+        else:
+            return result
+        result["note"] = f"Said to the retailer: '{said}'. Do not repeat it; continue with anything else they said."
+        return result
 
     def _set_do_not_call(self, s, effects, reason: str):
+        """D1: an explicit request ("don't call me again") is honoured at once; an ambiguous one
+        ("don't call back") is clarified once, then honoured if repeated."""
+        explicit = _has_any(self.state.last_user_text, templates.words("dnc_explicit"))
+        if not explicit and not self.state.flags.get("dnc_clarify_asked"):
+            self.state.flags["dnc_clarify_asked"] = True
+            raise DomainError("DNC_UNCLEAR", "It is not clear they never want to be called. Ask once, briefly: "
+                                             "should we stop calling them altogether? If yes, call set_do_not_call "
+                                             "again; if they only meant this topic, carry on.")
         kind = cases.request_do_not_call(s, session_id=self.session_id, retailer_id=self.retailer_id, reason=reason,
                                          identity_confirmed=self.state.identity_confirmed, now=self.clock())
-        self.state.flags["do_not_call"], self.state.stage = True, "CLOSE"
-        return {"ok": True, "recorded_as": kind}
+        self.state.flags["do_not_call"] = True
+        self._finish(s, effects, "DO_NOT_CALL", templates.closing(self.state.language, "DO_NOT_CALL"))
+        return {"ok": True, "recorded_as": kind, "note": "Confirmed to the retailer; the call has ended."}
 
     def _set_language(self, s, effects, language_code: str):
         enabled = {CODES[name] for name in self.rules.calling.enabled_languages}
@@ -333,10 +492,25 @@ class ToolExecutor:
         return {"ok": True, "language": language_code}
 
     def _end_call(self, s, effects, outcome: str):
+        st = self.state
+        if outcome == "ORDER_PLACED" and not st.order_id and st.cart.lines:
+            return self._read_back_instead(s, effects, "No order has been placed yet.")
+        if outcome == "DECLINED" and not any(st.flags.get(f) for f in ("callback_offered", "callback", "do_not_call",
+                                                                        "wrong_party")):
+            # F4: offer a call another day once before giving up ("not today" is not "never").
+            st.flags["callback_offered"] = True
+            raise DomainError("CALLBACK_NOT_OFFERED",
+                              "Before ending, offer once to call back another day and ask when. If they agree, call "
+                              "schedule_callback with their time. If they refuse, or you already offered and they "
+                              "refused, call end_call DECLINED again.")
         # Refuses outcomes the data contradicts (L1); records what the data shows for a drop (S6).
         call = sessions.end_session(s, self.session_id, outcome, self.clock())
-        self.state.outcome, self.state.stage = call.outcome, "ENDED"
-        value = Decimal(self.state.order_value_inr) if self.state.order_value_inr else None
-        effects["speak"] = templates.closing(self.state.language, call.outcome, value)
-        effects["end"] = True
+        st.outcome, st.stage = call.outcome, "ENDED"
+        value = Decimal(st.order_value_inr) if st.order_value_inr else None
+        text = templates.closing(st.language, call.outcome, value)
+        cb = cases.pending_callback(s, self.session_id)
+        if cb is not None and call.outcome in ("CALLBACK_SCHEDULED", "ESCALATED"):
+            key = "closing_human" if cb.assignee == "human" else "closing_callback"
+            text = templates.say(st.language, key, when=self._when(cb.due_at))
+        effects["speak"], effects["end"] = text, True
         return {"ok": True}

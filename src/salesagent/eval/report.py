@@ -172,11 +172,24 @@ def render(folder: Path) -> str:
         w(f"- Language compliance: {checked - mism}/{checked} agent utterances in the session language; "
           f"{sum(1 for r in ok_runs if r['metrics']['language_mismatches'])} calls with a mismatch")
         pit = [r["metrics"]["pitching"] for r in ok_runs]
-        w(f"- Offers per call: mean {mean(len(p['offered']) for p in pit):.1f}, max "
-          f"{max(len(p['offered']) for p in pit)}; calls with a rejected offer {sum(1 for p in pit if p['rejected'])}")
-        w(f"- After a rejection: same product offered again in {sum(1 for p in pit if p['repitched'])} calls; "
-          f"more than one new product offered in {sum(1 for p in pit if len(p['new_after_rejection']) > 1)} calls; "
-          f"offer after 'that's all' in {sum(1 for p in pit if p['after_close'])} calls")
+        pitched = [len(x.get("pitched", x.get("offered", []))) for x in pit]
+        w(f"- Products the agent brought up itself: mean {mean(pitched):.1f} per call, max {max(pitched)}; more than "
+          f"2 in {sum(1 for n in pitched if n > 2)} calls; re-offered after a no in "
+          f"{sum(1 for x in pit if x.get('repitched'))}; offered after a general rejection in "
+          f"{sum(1 for x in pit if x.get('after_close'))}")
+        retries = [x for r in ok_runs for x in r["metrics"].get("language_retries", [])]
+        if retries:
+            lat = sorted(x["latency_ms"] for x in retries)
+            p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))]
+            calls = sum(1 for r in ok_runs if r["metrics"].get("language_retries"))
+            w(f"- Language rewrites (D4): {len(retries)} in {calls} calls; {sum(1 for x in retries if x['ok'])} "
+              f"succeeded; latency median {median(lat):.0f} ms, p95 {p95} ms")
+        else:
+            w("- Language rewrites (D4): none needed")
+        removals = Counter(x["kind"] for r in ok_runs for x in r["metrics"].get("guard_removals", []))
+        suppressed = sum(r["metrics"].get("suppressed", 0) for r in ok_runs)
+        w(f"- Agent guard removed unbacked claims: {dict(removals) or 'none'}; LLM text not spoken because a tool "
+          f"failed or a backend template said the outcome: {suppressed}")
         for label, key in (("SKU codes spoken aloud", "sku_codes_spoken"), ("The word 'cart' spoken", "cart_word"),
                            ("Percent / discount figures spoken", "percent_mentions"),
                            ("Loop-guard stops", "loop_guard_hits")):
@@ -189,8 +202,14 @@ def render(folder: Path) -> str:
         w("- Cases the scenario did not call for: " +
           (", ".join(f"{k} ×{v}" for k, v in sorted(unexpected.items())) or "none"))
         audits = Counter(v for r in ok_runs for v in r["metrics"]["audit"].values())
-        w("- Independent audit of order confirmations: " + (", ".join(f"{k} {v}" for k, v in audits.items())
-                                                          or "no orders"))
+        w("- Advisory audit of order confirmations (majority of 3; never fails a call): "
+          + (", ".join(f"{k} {v}" for k, v in audits.items()) or "no orders"))
+        review = sorted({run_id(r) for r in ok_runs if any(v != "YES" for v in r["metrics"]["audit"].values())})
+        if review:
+            w(f"  - for manual review: {', '.join(review)}")
+        claims = [(run_id(r), c["text"]) for r in ok_runs for c in r["metrics"].get("claims_review", [])]
+        w(f"- Advisory claim review (sentences an LLM thinks are claims the patterns missed): {len(claims)}"
+          + ("".join(f"\n  - {k}: \"{s}\"" for k, s in claims[:20])))
         flagged = [r for r in ok_runs if r.get("sim_flags")]
         w(f"- Simulator flags (off-script retailer): {len(flagged)} calls"
           + (f" ({', '.join(sorted(run_id(r) for r in flagged))})" if flagged else ""))

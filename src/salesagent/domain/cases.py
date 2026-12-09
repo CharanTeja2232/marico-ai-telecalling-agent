@@ -31,7 +31,7 @@ def schedule_callback(s: Session, *, session_id: uuid.UUID | None, retailer_id: 
                           suggested=next_calling_slot(due_at, rules).isoformat())
     if assignee not in ("ai", "human"):
         raise DomainError("INVALID_ASSIGNEE", "Assignee must be ai or human.")
-    existing = _pending_callback(s, session_id)
+    existing = pending_callback(s, session_id)
     if existing is not None:
         existing.due_at, existing.reason, existing.assignee = due_at, reason, assignee
         return existing
@@ -55,7 +55,7 @@ def log_case(s: Session, *, session_id: uuid.UUID | None, retailer_id: str, case
     s.add(case)
     if case_type == "human_request":
         reason = f"Retailer asked for a person: {summary}"
-        existing = _pending_callback(s, session_id)
+        existing = pending_callback(s, session_id)
         if existing is not None:
             existing.assignee, existing.reason = "human", f"{existing.reason}; {reason}"
         else:
@@ -65,7 +65,7 @@ def log_case(s: Session, *, session_id: uuid.UUID | None, retailer_id: str, case
     return case
 
 
-def _pending_callback(s: Session, session_id: uuid.UUID | None) -> m.Callback | None:
+def pending_callback(s: Session, session_id: uuid.UUID | None) -> m.Callback | None:
     if session_id is None:
         return None
     return s.scalar(select(m.Callback).where(m.Callback.session_id == session_id, m.Callback.status == "PENDING"))

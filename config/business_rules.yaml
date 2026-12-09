@@ -35,6 +35,8 @@ conversation:
   max_clarify_attempts: 2
   language_switch_turns: 2
   language_vote_min_words: 3    # shorter utterances don't count towards a language switch (ADR-007)
+  max_proactive_pitches: 2      # products the agent may bring up itself in one call (due items and cross-sell; D3)
+  max_confirm_refusals: 3       # unclear answers to one read-back before a person takes over (F8)
 
 calling:
   allowed_hours: ["09:00", "20:00"]

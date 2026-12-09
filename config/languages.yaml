@@ -2,7 +2,10 @@
 # Enabling a language for the AI = adding a block here and listing it in
 # business_rules.yaml calling.enabled_languages. Templates must be reviewed by a speaker.
 #
-# Placeholders: {shop} {lines} {total} {value} {product} {pack} {qty} {unit}
+# Placeholders: {shop} {lines} {total} {value} {product} {pack} {qty} {unit} {when}
+#
+# Backend-authorised responses (ADR-016): when a tool succeeds, the backend says what happened
+# from these templates; the LLM never announces an order, callback, complaint or do-not-call.
 
 hi-IN:
   name: Hindi
@@ -10,11 +13,25 @@ hi-IN:
   opening: "नमस्ते! मैं Marico डिस्ट्रीब्यूटर की तरफ़ से एक AI असिस्टेंट बोल रहा हूँ। क्या मेरी बात {shop} से हो रही है?"
   readback: "तो आपका ऑर्डर है: {lines}। कुल ₹{total}। क्या मैं ये ऑर्डर प्लेस कर दूँ?"
   readback_line: "{product} {pack}, {qty} {unit}"
+  confirm_prompt: "आपका ऑर्डर ₹{total} का है। प्लेस करने के लिए 'हाँ' कहिए, या बताइए क्या बदलना है।"
   closing_order: "धन्यवाद! आपका ₹{value} का ऑर्डर दर्ज हो गया है और डिस्ट्रीब्यूटर को भेज दिया जाएगा। आपका दिन शुभ हो!"
+  closing_callback: "ठीक है, मैं आपको {when} फिर से कॉल करूँगा। धन्यवाद, आपका दिन शुभ हो!"
+  closing_human: "ठीक है, हमारे सेल्स प्रतिनिधि आपको {when} कॉल करेंगे। धन्यवाद, आपका दिन शुभ हो!"
+  closing_unconfirmed: "मैं अभी ये ऑर्डर प्लेस नहीं कर रहा हूँ। हमारे प्रतिनिधि {when} आपको कॉल करके ऑर्डर कन्फर्म करेंगे। धन्यवाद!"
+  closing_dnc: "ठीक है, अब हम आपको कॉल नहीं करेंगे। धन्यवाद, आपका दिन शुभ हो!"
   closing: "धन्यवाद, आपका दिन शुभ हो!"
+  ack_callback: "ठीक है, मैं आपको {when} कॉल करूँगा।"
+  ack_human: "ठीक है, हमारे सेल्स प्रतिनिधि आपको {when} कॉल करेंगे।"
+  ack_complaint: "इस परेशानी के लिए माफ़ी चाहता हूँ। आपकी शिकायत दर्ज कर ली गई है और हमारी टीम इसे देखेगी।"
+  ack_discount_request: "माफ़ कीजिए, मैं अलग से कोई छूट नहीं दे सकता। आपकी माँग मैंने टीम तक पहुँचा दी है।"
+  ack_market_insight: "जानकारी देने के लिए धन्यवाद, मैंने ये बात नोट कर ली है।"
+  ack_other: "ठीक है, मैंने ये बात नोट कर ली है।"
   filler: "बस एक सेकंड।"
   fallback: "माफ़ कीजिए, क्या आप एक बार फिर बता सकते हैं?"  # said when the agent could not produce a reply
   units: {piece: पीस, 1-litre pack: पैक, 5-litre pack: पैक, sachet: सैशे}
+  when: {today: आज, tomorrow: कल, weekdays: [सोमवार, मंगलवार, बुधवार, गुरुवार, शुक्रवार, शनिवार, रविवार],
+         periods: [[0, रात], [5, सुबह], [12, दोपहर], [16, शाम], [20, रात]], time: "{period} {h}:{mm} बजे",
+         format: "{day} {time}"}
   # Confirmation words (§7). Wrongly blocking a "yes" costs one question; wrongly accepting
   # one costs an order, so the negation list is deliberately broad.
   affirm: [हाँ, हां, हा, हाँजी, जी हाँ, ठीक है, ठीक, कर दो, कर दीजिए, कर दीजिये, भेज दो, भेज दीजिए, कन्फर्म,
@@ -22,6 +39,15 @@ hi-IN:
            confirm, ok, okay, done, "yes"]
   negate: [नहीं, नही, मत, रुको, रुकिए, लेकिन, मगर, बदल, बदलो, कम, ज़्यादा, ज्यादा, कैंसल, एक मिनट, nahi, nahin,
            mat, ruko, lekin, magar, badal, change, wait, but, cancel, kam, zyada, instead]
+  # "Nothing else": its negation is about other products, not this order (baseline A9). Removed
+  # before the negation check; any other negation still blocks.
+  nothing_else: [और कुछ नहीं, कुछ और नहीं, इसके अलावा कुछ नहीं, और कुछ नहीं चाहिए, aur kuch nahi, kuch aur nahi]
+  # Turning down a suggestion vs. the whole call (decline tracking; D3).
+  decline: [नहीं, नही, मत, nahi, nahin, "no"]
+  decline_all: [कुछ नहीं चाहिए, कुछ नहीं लेना, कुछ नहीं मंगाना, आज नहीं, ज़रूरत नहीं, जरूरत नहीं, ऑर्डर नहीं, order नहीं,
+                नहीं मंगा, बस इतना ही, इतना ही, बस यही, kuch nahi chahiye, aaj nahi]
+  # A do-not-call request is explicit when it says "again / ever / any call" (D1); otherwise ask once.
+  dnc_explicit: [दोबारा, फिर से, फिर कभी, कभी, कोई कॉल, कोई भी कॉल, कॉल मत करना, dobara, phir se, kabhi]
 
 en-IN:
   name: English
@@ -29,14 +55,32 @@ en-IN:
   opening: "Hello! This is an AI assistant calling for your Marico distributor. Am I speaking with {shop}?"
   readback: "So your order is: {lines}. Total ₹{total}. Shall I place this order?"
   readback_line: "{product} {pack}, {qty} {unit}"
+  confirm_prompt: "Your order comes to ₹{total}. Please say 'yes' to place it, or tell me what to change."
   closing_order: "Thank you! Your order of ₹{value} is recorded and will be sent to your distributor. Have a good day!"
+  closing_callback: "Sure, I will call you back {when}. Thank you, have a good day!"
+  closing_human: "Sure, our sales representative will call you {when}. Thank you, have a good day!"
+  closing_unconfirmed: "I am not placing this order now. Our representative will call you {when} to confirm it. Thank you!"
+  closing_dnc: "Understood, we will not call you again. Thank you, have a good day!"
   closing: "Thank you, have a good day!"
+  ack_callback: "Sure, I will call you {when}."
+  ack_human: "Sure, our sales representative will call you {when}."
+  ack_complaint: "I am sorry for the trouble. Your complaint is registered and our team will look into it."
+  ack_discount_request: "Sorry, I cannot give any extra discount. I have passed your request to the team."
+  ack_market_insight: "Thank you for telling me, I have noted it."
+  ack_other: "Okay, I have noted that."
   filler: "One moment, please."
   fallback: "Sorry, could you say that again?"  # said when the agent could not produce a reply
   units: {piece: pieces, 1-litre pack: packs, 5-litre pack: packs, sachet: sachets}
+  when: {today: today, tomorrow: tomorrow, weekdays: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday],
+         periods: [[0, AM], [12, PM]], time: "at {h}:{mm} {period}", format: "{day} {time}"}
   affirm: ["yes", yeah, yep, confirm, confirmed, go ahead, place it, place, ok, okay, sure, done, correct, right,
            fine]
   negate: ["no", not, "don't", dont, wait, change, but, hold on, stop, cancel, instead, actually, less, more]
+  nothing_else: [nothing else, nothing more, no more, "that's all", that is all, "that's it", no other, "don't need anything else", do not need anything else]
+  decline: ["no", not, "don't", dont]
+  decline_all: ["don't need anything", do not need anything, need nothing, nothing today, not today, no order,
+                "won't order", "can't order", cannot order, not ordering, "that's all", that is all, "that's it"]
+  dnc_explicit: [again, ever, never, anymore, any more, any calls, no calls, this number]
 
 te-IN:
   name: Telugu
@@ -44,13 +88,31 @@ te-IN:
   opening: "నమస్తే! నేను Marico డిస్ట్రిబ్యూటర్ తరఫున AI అసిస్టెంట్‌ని. నేను {shop} వారితో మాట్లాడుతున్నానా?"
   readback: "మీ ఆర్డర్: {lines}. మొత్తం ₹{total}. ఈ ఆర్డర్ ప్లేస్ చేయమంటారా?"
   readback_line: "{product} {pack}, {qty} {unit}"
+  confirm_prompt: "మీ ఆర్డర్ మొత్తం ₹{total}. ప్లేస్ చేయాలంటే 'అవును' అని చెప్పండి, లేదా ఏమి మార్చాలో చెప్పండి."
   closing_order: "ధన్యవాదాలు! మీ ₹{value} ఆర్డర్ నమోదైంది, డిస్ట్రిబ్యూటర్‌కు పంపబడుతుంది. శుభదినం!"
+  closing_callback: "సరే, నేను మీకు {when} మళ్ళీ కాల్ చేస్తాను. ధన్యవాదాలు, శుభదినం!"
+  closing_human: "సరే, మా సేల్స్ ప్రతినిధి మీకు {when} కాల్ చేస్తారు. ధన్యవాదాలు, శుభదినం!"
+  closing_unconfirmed: "ఈ ఆర్డర్‌ను ఇప్పుడు ప్లేస్ చేయడం లేదు. మా ప్రతినిధి {when} కాల్ చేసి కన్ఫర్మ్ చేస్తారు. ధన్యవాదాలు!"
+  closing_dnc: "సరే, ఇకపై మీకు కాల్ చేయము. ధన్యవాదాలు, శుభదినం!"
   closing: "ధన్యవాదాలు, శుభదినం!"
+  ack_callback: "సరే, నేను మీకు {when} కాల్ చేస్తాను."
+  ack_human: "సరే, మా సేల్స్ ప్రతినిధి మీకు {when} కాల్ చేస్తారు."
+  ack_complaint: "ఇబ్బందికి క్షమించండి. మీ ఫిర్యాదు నమోదైంది, మా టీమ్ దీన్ని చూస్తుంది."
+  ack_discount_request: "క్షమించండి, అదనపు డిస్కౌంట్ ఇవ్వలేను. మీ అభ్యర్థనను టీమ్‌కు పంపాను."
+  ack_market_insight: "చెప్పినందుకు ధన్యవాదాలు, దీన్ని నోట్ చేసుకున్నాను."
+  ack_other: "సరే, దీన్ని నోట్ చేసుకున్నాను."
   filler: "ఒక్క సెకను."
   fallback: "క్షమించండి, మళ్ళీ ఒకసారి చెప్పగలరా?"  # said when the agent could not produce a reply
   units: {piece: పీసులు, 1-litre pack: ప్యాక్‌లు, 5-litre pack: ప్యాక్‌లు, sachet: సాషేలు}
+  when: {today: ఈరోజు, tomorrow: రేపు, weekdays: [సోమవారం, మంగళవారం, బుధవారం, గురువారం, శుక్రవారం, శనివారం, ఆదివారం],
+         periods: [[0, రాత్రి], [5, ఉదయం], [12, మధ్యాహ్నం], [16, సాయంత్రం], [20, రాత్రి]], time: "{period} {h}:{mm} కి",
+         format: "{day} {time}"}
   # "Play చేసేసేయండి" was Saaras' transcript of "place చేసేయండి" in Phase 0 (L5): the verb carries it.
   affirm: [అవును, సరే, చేయండి, చేసేయండి, చేసేసేయండి, పెట్టండి, పెట్టేయండి, పెట్టేసేయ్, పెట్టేసేయండి, ఓకే,
            కన్ఫర్మ్, ప్లేస్, avunu, sare, cheyandi, chesey, place, confirm, ok, okay, "yes"]
   negate: [వద్దు, కాదు, ఆగండి, కానీ, మార్చండి, తగ్గించండి, పెంచండి, vaddu, kaadu, aagandi, kaani, maarchandi,
            wait, change, but, cancel, "no"]
+  nothing_else: [ఇంకేమీ వద్దు, ఇంకా ఏమీ వద్దు, ఇంకేం వద్దు, ఇంకేమి వద్దు, వేరే ఏమీ వద్దు, ఇంకేమీ అక్కర్లేదు, inkemi vaddu]
+  decline: [వద్దు, కాదు, లేదు, vaddu, kaadu, ledu, "no"]
+  decline_all: [ఏమీ వద్దు, ఆర్డర్ చేయలేము, ఆర్డర్ వద్దు, ఈరోజు వద్దు, ఏమీ అవసరం లేదు, ఇంకేమీ వద్దు, అంతే, not today]
+  dnc_explicit: [మళ్ళీ, ఇంకెప్పుడూ, ఎప్పుడూ, ఇకపై, again, never]

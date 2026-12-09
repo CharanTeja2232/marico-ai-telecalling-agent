@@ -55,3 +55,13 @@ def test_rupee_amounts_are_found_in_all_three_languages():
     assert _amounts("That is 820 rupees per pack") == [820]
     assert _amounts("మొత్తం ₹ 1,640.00") == [1640]
     assert _amounts("500 ml के 5 पीस") == []
+
+
+def test_switching_scenarios_follow_a_language_schedule():
+    """Baseline S2: left to itself the simulated retailer asked to switch, then switched back."""
+    from salesagent.eval.personas import BY_ID
+    s1 = BY_ID["S1"].variant("hi")
+    assert [s1.language_for_turn(n) for n in (1, 2, 5)] == ["hi", "en", "en"]
+    cs05 = BY_ID["CS05"].variant("en")
+    assert [cs05.language_for_turn(n) for n in (1, 2, 3)] == ["en", "en", "hi"]
+    assert BY_ID["CS01"].variant("en").language_for_turn(9) == "en"

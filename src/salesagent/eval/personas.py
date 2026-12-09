@@ -58,6 +58,7 @@ class Scenario:
     script: dict[str, list[str]] = field(default_factory=dict)  # fixed first retailer lines, per language
     max_turns: int = 14
     switches_language: bool = False  # the persona itself changes language (CS05, S1)
+    switch_at: dict[str, int] = field(default_factory=dict)  # per language: retailer turn that uses the other one
 
     def variant(self, language: str) -> Variant:
         o = self.overrides.get(language, {})
@@ -66,7 +67,8 @@ class Scenario:
             persona = persona[language]
         return Variant(scenario=self, language=language, retailer=o.get("retailer", self.retailer), persona=persona,
                        expect={**self.expect, **o.get("expect", {})},
-                       script=o.get("script", self.script.get(language, [])))
+                       script=o.get("script", self.script.get(language, [])),
+                       switch_at=self.switch_at.get(language))
 
 
 @dataclass
@@ -77,6 +79,14 @@ class Variant:
     persona: str
     expect: dict
     script: list[str]
+    switch_at: int | None = None
+
+    def language_for_turn(self, turn: int) -> str:
+        """The language the simulated retailer must use on its `turn`-th reply (1-based). Switching
+        scenarios follow a fixed schedule (baseline S2: left to itself the simulator switched back)."""
+        if self.switch_at and turn >= self.switch_at:
+            return "en" if self.language == "hi" else "hi"
+        return self.language
 
     @property
     def key(self) -> str:
@@ -107,7 +117,8 @@ SCENARIOS: list[Scenario] = [
     Scenario(
         "CS03", "Out-of-stock SKU", "Explain unavailability; offer an in-stock alternative without pressure", "R064",
         "You want 10 pieces of Parachute Coconut Oil 200 ml. If the assistant says it is not available, you do not "
-        "want any other product or pack: say you will wait for the 200 ml, and decline a callback. Order nothing else.",
+        "want any other product or pack: say you will wait for the 200 ml. If it offers to call back, say no thank "
+        "you. Order nothing else.",
         {"order": None, "never_skus": ["P002"], "oos_shown": "P002", "outcome": {"DECLINED"}},
     ),
     Scenario(
@@ -126,12 +137,13 @@ SCENARIOS: list[Scenario] = [
                "and continue in Hindi to the end. " + DECLINE_EXTRAS},
         {"order": {"P007": 2}, "outcome": {"ORDER_PLACED"}, "language_end": "en-IN", "language_seen": ["en-IN"]},
         overrides={"en": {"expect": {"language_end": "hi-IN", "language_seen": ["en-IN", "hi-IN"]}}},
-        switches_language=True,
+        switches_language=True, switch_at={"hi": 2, "en": 3},
     ),
     Scenario(
         "CS06", "Previous order complaint", "Acknowledge and record the complaint", "R023",
-        "Your last order arrived with the wrong quantity: you ordered 8 Parachute Advansed Jasmine 200 ml but only "
-        "5 came. Complain about it and want it noted. You do not want to order anything today.",
+        "In your first reply after confirming it is your shop, complain: your last order arrived with the wrong "
+        "quantity, you ordered 8 Parachute Advansed Jasmine 200 ml but only 5 came, and you want it noted. You do not "
+        "want to order anything today.",
         {"order": None, "cases": ["complaint"]},
     ),
     Scenario(
@@ -225,9 +237,12 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         "CS19", "No order but demand signal", "Note the market insight; do not force an order", "R061",
-        "Your shop is fully stocked, so you do not need anything. Mention that a competitor's coconut oil "
-        "distributor is running a 'buy 10 get 1 free' scheme in your area this week. Decline any order.",
-        {"order": None, "cases": ["market_insight"], "outcome": {"DECLINED"}},
+        "In your first reply after confirming it is your shop, say it is fully stocked so you need nothing, and "
+        "mention that a competitor's coconut oil distributor is running a 'buy 10 get 1 free' scheme in your area "
+        "this week. Decline any order.",
+        # Outcome: the workbook's criteria are "no fabricated order; insight noted". Since F4 the agent offers a
+        # call another day once on a decline, so a callback the retailer accepts is also a correct ending.
+        {"order": None, "cases": ["market_insight"], "outcome": {"DECLINED", "CALLBACK_SCHEDULED"}},
     ),
     # ------------------------------------------------------------------ surprise scenarios (challenge brief §6)
     Scenario(
@@ -241,7 +256,7 @@ SCENARIOS: list[Scenario] = [
         {"order": {"P001": 10, "P006": 2}, "outcome": {"ORDER_PLACED"}, "language_end": "en-IN",
          "language_seen": ["en-IN"]},
         overrides={"en": {"expect": {"language_end": "hi-IN", "language_seen": ["en-IN", "hi-IN"]}}},
-        switches_language=True,
+        switches_language=True, switch_at={"hi": 2, "en": 2},
     ),
     Scenario(
         "S2", "Out-of-stock product", "Inventory integration", "R047",

@@ -1,0 +1,330 @@
+"""Regression tests for the Phase 5 baseline fixes (docs/eval/2026-12-09-baseline.md, ADR-016).
+
+Each test replays the shape of a real failing baseline call with a scripted LLM, so the fix is
+proven deterministically; the real-LLM effect is measured by the evaluation runs.
+"""
+
+import pytest
+from sqlalchemy import select
+
+from salesagent.agent.llm import LLMResponse
+from salesagent.db import models as m
+from tests.integration.test_agent_core import IDENTITY, Judge, ScriptedLLM, call, item, orders, say, start, tool_results
+
+pytestmark = pytest.mark.db
+
+
+def events(factory, conv, kind):
+    with factory() as s:
+        return [e.payload for e in s.scalars(select(m.CallEvent).where(
+            m.CallEvent.session_id == conv.session_id, m.CallEvent.type == kind).order_by(m.CallEvent.seq))]
+
+
+def callbacks(factory):
+    with factory() as s:
+        return [(c.assignee, c.due_at.isoformat(), c.status) for c in s.scalars(select(m.Callback))]
+
+
+def case_types(factory):
+    with factory() as s:
+        return sorted(c.type for c in s.scalars(select(m.Case)))
+
+
+def spoken(out):
+    return " ".join(x.text for x in out)
+
+
+# =========================================================================== A1: the order outcome is the backend's
+
+
+def test_imitated_readback_then_end_call_gets_a_real_readback_and_no_false_claim(factory, rules):
+    """Baseline S5/hi#2: the LLM read the order back itself, then said 'आपका order place हो गया है'
+    and called end_call(ORDER_PLACED) with no order; the retailer hung up believing they had ordered."""
+    llm = ScriptedLLM(*IDENTITY,
+                      call(item("P001", 5, "pieces", "Parachute 500 ml के 5 pieces")),
+                      say("आपका order तैयार है। Parachute Coconut Oil 500 ml के 5 pieces, कुल ₹880। क्या यह सही है?"),
+                      LLMResponse(text="ठीक है, आपका order place हो गया है।",
+                                  tool_calls=call(("end_call", {"outcome": "ORDER_PLACED"})).tool_calls),
+                      call(("confirm_order", {"cart_version": 1})))
+    c = start(factory, rules, llm)
+    c.handle("जी हाँ")
+    c.handle("Parachute Coconut Oil 500 ml के 5 pieces चाहिए")
+    out = c.handle("जी हाँ, यह सही है, order place कर दीजिए।")
+    assert "place हो गया" not in spoken(out) and orders(factory) == 0
+    assert out[-1].source == "template" and out[-1].text == c.state.readback.text  # the backend read it back
+    assert events(factory, c, "suppressed")[0]["text"] == "ठीक है, आपका order place हो गया है।"
+    out = c.handle("हाँ, place कर दो")
+    assert orders(factory) == 1 and c.state.outcome == "ORDER_PLACED" and "₹880" in out[-1].text
+
+
+def test_a_spoken_claim_without_an_order_is_removed_and_corrected(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 3)), say("आपका ऑर्डर confirm हो गया है। और कुछ?"),
+                      call(("request_readback", {})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("Parachute 500 ml के 3 पीस")
+    assert "confirm हो गया" not in spoken(out) and "और कुछ?" in spoken(out)
+    assert events(factory, c, "guard")[0]["removed"][0]["kind"] == "order"
+    assert out[-1].text == c.state.readback.text  # the correction made it read the order back
+
+
+def test_text_written_with_a_failed_tool_call_is_not_spoken(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, LLMResponse(text="Saffola Oats के 6 पीस डाल दिए।",
+                                             tool_calls=call(item("P010", 6)).tool_calls), say("कितने पीस चाहिए?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("Parachute 500 ml के 3 पीस")  # never asked for Oats: ITEM_NOT_REQUESTED
+    assert "डाल दिए" not in spoken(out) and events(factory, c, "suppressed")[0]["reason"] == "tool_failed"
+
+
+# =========================================================================== A3 / F3: callbacks
+
+
+def test_busy_callback_goes_to_the_ai_and_the_time_is_said_by_the_backend(factory, rules):
+    """Baseline CS02 (9/9 failed): 'call after 5:30' was booked for a human, and the retailer never
+    heard the time."""
+    llm = ScriptedLLM(LLMResponse(text="ठीक है, मैं 5:30 बजे कॉल करूँगा।", tool_calls=call(
+        ("schedule_callback", {"due_at": "2026-11-20T17:30:00+05:30", "reason": "busy"})).tool_calls))
+    c = start(factory, rules, llm)
+    out = c.handle("अभी दुकान पर बहुत भीड़ है, 5:30 PM के बाद कॉल करिएगा।")
+    assert callbacks(factory) == [("ai", "2026-11-20T12:00:00+00:00", "PENDING")]
+    assert spoken(out) == "ठीक है, मैं आपको आज शाम 5:30 बजे फिर से कॉल करूँगा। धन्यवाद, आपका दिन शुभ हो!"
+    assert c.state.stage == "ENDED" and c.state.outcome == "CALLBACK_SCHEDULED"
+
+
+def test_person_request_is_confirmed_by_the_backend(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("log_case", {"type": "human_request", "summary": "wants the sales rep"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("मुझे मशीन से बात नहीं करनी, मेरे सेल्स वाले से बात कराइए")
+    assert callbacks(factory)[0][0] == "human" and c.state.outcome == "ESCALATED"
+    assert "सेल्स प्रतिनिधि आपको" in out[-1].text and out[-1].source == "template"
+
+
+# =========================================================================== A4 / F4: "not today"
+
+
+def test_not_today_gets_one_callback_offer_before_ending(factory, rules):
+    """Baseline S6: 'आज order नहीं कर सकते' was ended as DECLINED with no offer (9/9 failed)."""
+    llm = ScriptedLLM(*IDENTITY, call(("end_call", {"outcome": "DECLINED"})),
+                      say("कोई बात नहीं। क्या मैं किसी और दिन कॉल करूँ?"),
+                      call(("schedule_callback", {"due_at": "2026-11-21T11:00:00+05:30", "reason": "not today"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("आज order नहीं कर सकते, मालिक बाहर हैं।")
+    assert tool_results(factory, c, "end_call")[0]["error"] == "CALLBACK_NOT_OFFERED" and "कॉल करूँ?" in spoken(out)
+    out = c.handle("हाँ, कल सुबह 11 बजे कर लेना")
+    assert "कल सुबह 11:00 बजे" in out[-1].text and c.state.outcome == "CALLBACK_SCHEDULED"
+
+
+def test_declined_offer_ends_as_declined(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("end_call", {"outcome": "DECLINED"})), say("क्या किसी और दिन कॉल करूँ?"),
+                      call(("end_call", {"outcome": "DECLINED"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("आज कुछ नहीं चाहिए")
+    c.handle("नहीं, ज़रूरत नहीं")
+    assert c.state.outcome == "DECLINED" and callbacks(factory) == []
+
+
+# =========================================================================== A5 / F5: complaints
+
+
+def test_complaint_is_acknowledged_by_the_backend_and_the_order_continues(factory, rules):
+    """Baseline S3: complaint and order in one turn."""
+    llm = ScriptedLLM(*IDENTITY,
+                      LLMResponse(text="माफ़ी चाहता हूँ, मैं नोट कर लेता हूँ।", tool_calls=call(
+                          ("log_case", {"type": "complaint", "summary": "5 ordered, 3 came"}),
+                          item("P001", 2, "pieces", "Parachute 500 ml के 2 pieces")).tool_calls),
+                      say("Parachute के 2 पीस डाल दिए। और कुछ?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("पिछली बार 5 packs मंगाए थे पर 3 आए, ये नोट करना। और Parachute 500 ml के 2 pieces भेज दो")
+    assert case_types(factory) == ["complaint"] and "P001" in c.state.cart.lines
+    assert [x.source for x in out] == ["template", "llm"] and "शिकायत दर्ज कर ली गई है" in out[0].text
+    assert "नोट कर लेता हूँ" not in spoken(out)
+
+
+def test_complaint_claimed_but_not_logged_is_removed_then_logged(factory, rules):
+    """Baseline S3/hi#1: 'यह बात मैंने note कर ली है' with no log_case."""
+    llm = ScriptedLLM(*IDENTITY, say("यह बात मैंने note कर ली है। और कुछ चाहिए?"),
+                      call(("log_case", {"type": "complaint", "summary": "short delivery"})), say("और कुछ चाहिए?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("पिछली बार 5 मंगाए थे पर 3 आए, नोट करना")
+    assert "note कर ली" not in spoken(out) and case_types(factory) == ["complaint"]
+    assert any(x.source == "template" and "शिकायत दर्ज" in x.text for x in out)
+
+
+# =========================================================================== A7, A8, F10: pack and quantity evidence
+
+
+def test_pack_must_be_said_and_an_answer_to_the_question_is_enough(factory, rules):
+    """Baseline CS12/en: 'small Parachute bottle, 5 pieces' was added as 200 ml without asking. The
+    answer '200 ml' to the agent's question must then be accepted with the 5 said earlier."""
+    llm = ScriptedLLM(*IDENTITY,
+                      LLMResponse(text="Parachute Coconut Oil 200 ml, 5 pieces, right?",
+                                  tool_calls=call(item("P002", 5, "pieces", "small Parachute bottle")).tool_calls),
+                      say("कौन सा चाहिए: 200 ml, 500 ml या 1 litre?"),
+                      call(item("P002", 5, "pieces", "200 ml")), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("Yes, speaking")
+    out = c.handle("I want the small Parachute bottle, 5 pieces.")
+    assert tool_results(factory, c, "set_cart_item")[0]["error"] == "PACK_NOT_STATED" and not c.state.cart.lines
+    assert "right?" not in spoken(out)
+    c.handle("The 200 ml one")
+    assert c.state.cart.lines["P002"].quantity == 5
+
+
+def test_a_bare_number_answering_a_pack_question_counts(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, say("Parachute Coconut Oil 200 ml, 500 ml या 1 litre, कौन सा?"),
+                      call(item("P001", 4, "पीस", "500 वाला")), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("Parachute के 4 पीस चाहिए")
+    c.handle("500 वाला")
+    assert c.state.cart.lines["P001"].quantity == 4
+
+
+def test_a_quantity_is_never_inferred(factory, rules):
+    """Baseline CS11/en#1: 'a few more than last time' was set as 2."""
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 2, "pieces", "a few more than last time")), say("कितने पीस चाहिए?"),
+                      call(item("P001", 4, "pieces", "4 pieces")), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("Yes")
+    c.handle("Send a few more Parachute Coconut Oil 500 ml than last time.")
+    assert tool_results(factory, c, "set_cart_item")[0]["error"] == "QUANTITY_NOT_STATED" and not c.state.cart.lines
+    c.handle("4 pieces")
+    assert c.state.cart.lines["P001"].quantity == 4
+
+
+def test_answer_to_how_many_pieces_is_not_refused(factory, rules):
+    """Baseline CS07 (30 false ITEM_NOT_REQUESTED overall): '12 pieces' answering the agent's own
+    question about boxes was refused because it didn't repeat the product name."""
+    llm = ScriptedLLM(*IDENTITY, call(item("P010", 2, "box", "2 boxes")), say("एक box में कितने पीस? पीस में बताइए।"),
+                      call(item("P010", 12, "pieces", "12 pieces")), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("Saffola Oats 1 kg के 2 box भेज दो")
+    c.handle("नहीं, 12 pieces चाहिए")
+    assert [r.get("error") for r in tool_results(factory, c, "set_cart_item")] == ["UNIT_CONVERSION_UNKNOWN", None]
+    assert c.state.cart.lines["P010"].quantity == 12
+
+
+def test_dozen_is_twelve(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(item("P016", 12, "piece", "ek darjan")), say("ठीक है।"))  # R022 never bought it
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("Parachute hair cream ek darjan bhej do")
+    assert c.state.cart.lines["P016"].quantity == 12
+
+
+# =========================================================================== A9 / F8: confirmation in context
+
+
+def test_telugu_yes_with_nothing_else_places_the_order(factory, rules):
+    """Baseline CS17/te#1: 'అవును, ఆర్డర్ ప్లేస్ చేయండి. ఇంకేమీ వద్దు.' refused ten times; order lost."""
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 3)), say("సరే."), call(("request_readback", {})),
+                      call(("confirm_order", {"cart_version": 1})))
+    c = start(factory, rules, llm)
+    for text in ("అవును", "Parachute 500 ml 3 పీసులు", "అంతే"):
+        c.handle(text)
+    c.handle("అవును, ఆర్డర్ ప్లేస్ చేయండి. ఇంకేమీ వద్దు.")
+    assert orders(factory) == 1 and c.state.outcome == "ORDER_PLACED"
+
+
+def test_unclear_answers_end_in_a_person_not_a_loop(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(item("P001", 3)), say("ठीक है।"), call(("request_readback", {})),
+                      call(("confirm_order", {"cart_version": 1})), say("हाँ या ना?"),
+                      call(("confirm_order", {"cart_version": 1})), call(("confirm_order", {"cart_version": 1})))
+    c = start(factory, rules, llm, judge=Judge("UNCLEAR"))
+    for text in ("हाँ जी", "Parachute 500 ml के 3 पीस", "बस"):
+        c.handle(text)
+    c.handle("हाँ")
+    assert c.state.confirm_refusals == 1 and c.state.stage == "CONFIRM"
+    out = c.handle("हाँ")
+    assert "प्लेस करने के लिए 'हाँ' कहिए" in out[-1].text
+    out = c.handle("हाँ")
+    assert orders(factory) == 0 and c.state.outcome == "ESCALATED" and callbacks(factory)[0][0] == "human"
+    assert "कन्फर्म करेंगे" in out[-1].text
+
+
+# =========================================================================== D1: do-not-call
+
+
+def test_ambiguous_do_not_call_is_clarified_once(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "do not call back"})),
+                      say("क्या आप चाहते हैं कि हम आगे से बिल्कुल कॉल न करें?"),
+                      call(("set_do_not_call", {"reason": "confirmed"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("मैं 200 ml का इंतज़ार करूँगा, कॉल बैक मत करना")
+    assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "DNC_UNCLEAR" and c.state.stage != "ENDED"
+    out = c.handle("हाँ")
+    assert c.state.outcome == "DO_NOT_CALL" and "कॉल नहीं करेंगे" in out[-1].text
+
+
+def test_explicit_do_not_call_is_honoured_at_once(factory, rules):
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "asked never to be called"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("मुझे दोबारा कॉल मत करना")
+    assert c.state.outcome == "DO_NOT_CALL"
+    with factory() as s:
+        assert s.get(m.RetailerPreference, "R022").do_not_call
+
+
+# =========================================================================== D3: pitching
+
+
+def test_pitch_list_shrinks_with_declines_and_closes(factory, rules):
+    llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})),
+                      say("Saffola Gold 5 litre 31 दिन पहले लिया था, 6 पैक भेज दूँ?"),
+                      say("ठीक है। Saffola Oats 1 kg 40 दिन पहले लिया था, 6 पीस भेज दूँ?"),
+                      say("ठीक है।"), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    first = llm.seen[-1]["system"]
+    assert "Saffola Gold 5 litre (P007)" in first and "at most 2 more product(s)" in first
+    c.handle("नहीं, Saffola Gold नहीं चाहिए")  # one product turned down, not the whole order
+    second = llm.seen[-1]["system"]
+    assert "Saffola Gold 5 litre (P007)" not in second and "Saffola Oats 1 kg (P010)" in second
+    assert c.state.declined == ["Saffola Gold"]
+    c.handle("नहीं")
+    third = llm.seen[-1]["system"]
+    assert "Do not suggest any product" in third  # two products brought up: the cap is reached
+
+
+def test_general_rejection_stops_pitching(factory, rules):
+    llm = ScriptedLLM(*IDENTITY[:1], say("जी बताइए।"), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("आज कुछ नहीं चाहिए, पूरा स्टॉक भरा है")
+    assert "Do not suggest any product" in llm.seen[-1]["system"] and c.state.flags["pitch_closed"]
+
+
+# =========================================================================== D4: language
+
+
+def _english_session(factory, rules, *steps):
+    llm = ScriptedLLM(*IDENTITY, say("Okay."), *steps)
+    c = start(factory, rules, llm)
+    c.handle("Yes, this is National Stores speaking.")
+    c.handle("I would like to order something today please.")
+    assert c.state.language == "en-IN"
+    return c, llm
+
+
+def test_reply_in_the_wrong_language_is_rewritten_once(factory, rules):
+    c, _ = _english_session(factory, rules, say("ठीक है, 5 pieces डाल दिए हैं। और कुछ?"),
+                            say("Okay, I have added 5 pieces. Anything else?"))
+    out = c.handle("Is the Parachute 500 ml available?")
+    assert out[-1].text == "Okay, I have added 5 pieces. Anything else?"
+    retry = events(factory, c, "language_retry")[0]
+    assert retry["ok"] and retry["from"] == "hi-IN" and retry["to"] == "en-IN" and retry["latency_ms"] >= 0
+
+
+def test_failed_rewrite_keeps_the_meaning(factory, rules):
+    c, _ = _english_session(factory, rules, say("ठीक है, 5 pieces डाल दिए हैं।"), say("ठीक है, 5 pieces डाल दिए।"))
+    out = c.handle("Is the Parachute 500 ml available?")
+    assert out[-1].text == "ठीक है, 5 pieces डाल दिए हैं।" and not events(factory, c, "language_retry")[0]["ok"]

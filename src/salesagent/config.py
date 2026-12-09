@@ -77,6 +77,8 @@ class ConversationRules(BaseModel):
     max_clarify_attempts: int
     language_switch_turns: int
     language_vote_min_words: int
+    max_proactive_pitches: int
+    max_confirm_refusals: int
 
 
 class CallingRules(BaseModel):

@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,10 +25,11 @@ from dataclasses import dataclass
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from salesagent.agent import prompts, templates
-from salesagent.agent.confirmation import MeaningJudge
-from salesagent.agent.language import detect_text_language, next_language
+from salesagent.agent import guards, prompts, templates
+from salesagent.agent.confirmation import MeaningJudge, _has_any
+from salesagent.agent.language import counts_as_vote, detect_text_language, next_language
 from salesagent.agent.llm import LLMClient
+from salesagent.agent.numbers import numbers_in
 from salesagent.agent.stages import allowed_tools
 from salesagent.agent.state import CallState, Turn
 from salesagent.agent.tools import ToolExecutor, openai_tools
@@ -34,6 +37,8 @@ from salesagent.config import BusinessRules
 from salesagent.db import models as m
 from salesagent.domain import cart as carts
 from salesagent.domain import sessions
+from salesagent.domain.cases import CASE_TYPES
+from salesagent.domain.catalog import mentioned_products
 from salesagent.domain.clock import IST, business_now
 from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES
@@ -103,10 +108,12 @@ class Conversation:
             self.state.user_turns.append(Turn(text=text, language=detected))
             self._event("user", {"text": text, "language": detected})
             self._apply_language_policy(text, detected)
+            self._track_retailer(text)
             self.messages.append({"role": "user", "content": text})
             out = self._run_llm()
             if out:  # what the retailer's next "yes" will refer to
                 self.state.last_agent_text = " ".join(say.text for say in out)
+            self._track_agent(out)
             self._save()
             return out
 
@@ -122,34 +129,64 @@ class Conversation:
 
     def _run_llm(self) -> list[Say]:
         out: list[Say] = []
+        corrected = False
         for _ in range(self.MAX_STEPS):
             stage_before = self.state.stage
             names = allowed_tools(self.state.stage)
             resp = self.llm.complete([{"role": "system", "content": self._prompt()}] + self.messages,
                                      tools=openai_tools(names) if names else None)
-            if resp.text:
-                out.append(Say(resp.text, "llm"))
-                self._event("agent", {"text": resp.text, "source": "llm"})
             if not resp.tool_calls:
-                self.messages.append({"role": "assistant", "content": resp.text})
+                text, removed = self._vet(resp.text)
+                self.messages.append({"role": "assistant", "content": text})
+                if text:
+                    out.append(Say(text, "llm"))
+                    self._event("agent", {"text": text, "source": "llm"})
+                nudge = None if corrected else self._correction(removed)
+                if nudge:
+                    corrected = True
+                    self.messages.append({"role": "system", "content": nudge})
+                    continue
                 return out
-            self.messages.append({"role": "assistant", "content": resp.text or None, "tool_calls": [
+            assistant = {"role": "assistant", "content": None, "tool_calls": [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}}
-                for c in resp.tool_calls]})
-            spoken = None
+                for c in resp.tool_calls]}
+            self.messages.append(assistant)
+            spoken, said, failed = None, [], False
             for call in resp.tool_calls:
                 if spoken is not None:  # a template was spoken: later calls in the same response are void
                     result = {"ok": False, "error": "SKIPPED", "message": "Wait for the retailer's answer."}
                 else:
                     result, effects = self.tools.run(call.name, call.args)
                     spoken = effects.get("speak")
+                    said += effects.get("say", [])
                     if "language" in effects:
                         self._event("language", {"to": effects["language"], "by": "request"})
+                failed |= not result.get("ok")
                 self._event("tool", {"name": call.name, "args": call.args, "result": result})
                 self.messages.append({"role": "tool", "tool_call_id": call.id,
                                       "content": json.dumps(result, ensure_ascii=False)})
             if self.state.stage != stage_before:
                 self._event("stage", {"from": stage_before, "to": self.state.stage})
+            if resp.text:
+                # Text written alongside tool calls assumed they would succeed. It is spoken only if they
+                # did and no backend template said the outcome (ADR-016; baseline A1: "order confirmed"
+                # spoken in the same response as confirm_order).
+                if spoken or said or failed:
+                    self._event("suppressed", {"text": resp.text, "reason": "template" if spoken or said
+                                               else "tool_failed"})
+                else:
+                    text, removed = self._vet(resp.text)
+                    if text:
+                        assistant["content"] = text
+                        out.append(Say(text, "llm"))
+                        self._event("agent", {"text": text, "source": "llm"})
+                    nudge = None if corrected else self._correction(removed)
+                    if nudge:
+                        corrected = True
+                        self.messages.append({"role": "system", "content": nudge})
+            for text in said:
+                out.append(Say(text, "template"))
+                self._event("agent", {"text": text, "source": "template"})
             if spoken is not None:
                 out.append(Say(spoken, "template"))
                 self.messages.append({"role": "assistant", "content": spoken})
@@ -166,6 +203,97 @@ class Conversation:
             self._event("agent", {"text": text, "source": "template"})
         return out
 
+    # ------------------------------------------------------------------ what gets spoken
+
+    REWRITE = ("Rewrite this reply from a phone call in {language}. {note} Keep the meaning, every number, product "
+               "name and question exactly. Reply with the rewritten words only.")
+
+    def _vet(self, text: str) -> tuple[str, list[tuple[str, str]]]:
+        """Remove claims the system hasn't recorded, then make sure the rest is in the session language."""
+        st = self.state
+        recorded = {"order"} if st.order_id else set()
+        if st.callback_at or st.flags.get("human_request"):
+            recorded.add("callback")
+        if any(st.flags.get(c) for c in CASE_TYPES):
+            recorded.add("case")
+        text, removed = guards.strip_unbacked(text or "", recorded)
+        if removed:
+            self._event("guard", {"removed": [{"kind": k, "text": s} for k, s in removed]})
+        return self._in_session_language(text), removed
+
+    def _in_session_language(self, text: str) -> str:
+        """D4: a reply in the wrong language is rewritten once. If the rewrite fails, the original is
+        kept: wrong language is better than lost meaning or a dead line. Latency is recorded."""
+        target = self.state.language
+        if not text or not counts_as_vote(text, self.rules.conversation.language_vote_min_words):
+            return text
+        spoken = detect_text_language(text)
+        if spoken is None or spoken == target:
+            return text
+        cfg = templates.lang(target)
+        started = time.monotonic()
+        try:
+            new = (self.llm.complete([{"role": "system", "content": self.REWRITE.format(
+                language=cfg["name"], note=cfg["script_note"])}, {"role": "user", "content": text}], tools=None).text
+                   or "").strip()
+            ok = bool(new) and detect_text_language(new) in (target, None)
+        except Exception:  # noqa: BLE001 - fall back to the original text
+            new, ok = "", False
+        self._event("language_retry", {"from": spoken, "to": target, "ok": ok,
+                                       "latency_ms": int((time.monotonic() - started) * 1000)})
+        return new if ok else text
+
+    def _correction(self, removed: list[tuple[str, str]]) -> str | None:
+        kinds = {k for k, _ in removed}
+        notes = []
+        if "case" in kinds:
+            notes.append("You said something was noted, but nothing was recorded. If the retailer raised a complaint "
+                         "or request, call log_case now; the system tells them it is noted.")
+        if "callback" in kinds:
+            notes.append("You promised a call back, but none is booked. Ask when and call schedule_callback, or do "
+                         "not promise one.")
+        if "order" in kinds:
+            notes.append("No order has been placed. If they have finished ordering, call request_readback; never say "
+                         "the order is placed.")
+        return " ".join(notes) or None
+
+    # ------------------------------------------------------------------ pitch tracking (D3)
+
+    def _names_in_cart(self) -> set[str]:
+        by_sku = {p["sku_id"]: p["name"] for p in self.products}
+        return {by_sku[s] for s in self.state.cart.lines if s in by_sku}
+
+    def _track_retailer(self, text: str) -> None:
+        """What the retailer turned down: one product ("Gold नहीं चाहिए") or everything ("आज कुछ नहीं
+        चाहिए", "that's all"). Only shapes what the LLM is shown to suggest."""
+        st = self.state
+        named_all = mentioned_products(text)
+        if _has_any(text, templates.words("decline_all")) or _has_any(text, templates.words("nothing_else")):
+            st.flags["pitch_closed"] = True
+        clauses = [c for c in re.split(r"[,.;!?।॥\n]+", text) if c.strip()]
+        wanted = {n for c in clauses if numbers_in(c) for n in mentioned_products(c)}
+        declined = set(st.declined)
+        for clause in clauses:
+            if not _has_any(clause, templates.words("decline")) or numbers_in(clause):
+                continue
+            named = mentioned_products(clause)
+            declined |= (named or set(st.last_offered)) - wanted - self._names_in_cart()
+        st.declined = sorted(declined)
+        st.retailer_named = sorted(set(st.retailer_named) | named_all)
+
+    def _track_agent(self, out: list[Say]) -> None:
+        st = self.state
+        offered: set[str] = set()
+        for say in out:
+            if say.source != "llm":
+                continue
+            for name in sorted(mentioned_products(say.text)):
+                if name not in st.retailer_named and name not in self._names_in_cart() and name not in st.pitched:
+                    st.pitched.append(name)
+            if "?" in say.text:
+                offered |= mentioned_products(say.text) - set(st.retailer_named) - self._names_in_cart()
+        st.last_offered = sorted(offered)
+
     def _prompt(self) -> str:
         quote = None
         if self.state.cart.lines and self.state.stage in ("ORDER", "CONFIRM"):
@@ -173,7 +301,8 @@ class Conversation:
                 quote = carts.quote(s, self.state.cart, self.distributor_id)
         now = self.clock().astimezone(IST)
         return prompts.system_prompt(self.state, brief=self.brief, products=self.products, quote=quote,
-                                     now_text=f"{now:%A %d %B %Y, %H:%M} IST")
+                                     now_text=f"{now:%A %d %B %Y, %H:%M} IST",
+                                     max_pitches=self.rules.conversation.max_proactive_pitches)
 
     # ------------------------------------------------------------------ persistence
 

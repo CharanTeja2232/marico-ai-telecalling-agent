@@ -41,12 +41,15 @@ class RetailerSimulator:
         self.messages: list[dict] = []  # from the simulator's side: the agent is "user"
         # The model mirrors the agent's language (pilot: "English" retailers answered the Hindi
         # opening in Hindi), so each agent line it sees carries a reminder the agent never sees.
-        self.reminder = "" if variant.scenario.switches_language else \
-            f"\n\n(Reply in {LANGUAGE_NAMES[variant.language]}.)"
+        # Switching scenarios follow a fixed schedule (variant.language_for_turn).
+        self.variant = variant
+        self.turn = 0
 
     def reply(self, agent_said: str) -> str:
         """The retailer's next line, or END."""
-        self.messages.append({"role": "user", "content": (agent_said or "...") + self.reminder})
+        self.turn += 1
+        reminder = f"\n\n(Reply in {LANGUAGE_NAMES[self.variant.language_for_turn(self.turn)]}.)"
+        self.messages.append({"role": "user", "content": (agent_said or "...") + reminder})
         if self.script:
             line = self.script.pop(0)
         else:

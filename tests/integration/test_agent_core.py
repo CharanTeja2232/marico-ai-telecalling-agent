@@ -237,19 +237,22 @@ def test_a_change_after_the_readback_invalidates_it(factory, rules):
     assert orders(factory) == 0
 
 
-def test_stale_version_is_refused(factory, rules):
+def test_stale_version_gets_a_fresh_readback_not_an_order(factory, rules):
+    """ADR-016: confirming a version the retailer didn't hear makes the backend read the current
+    order back (it used to only refuse, and the LLM then improvised)."""
     c, _ = to_readback(factory, rules, call(("confirm_order", {"cart_version": 0})), say("..."))
-    c.handle("हाँ, कर दीजिए")
-    assert tool_results(factory, c, "confirm_order")[0]["error"] == "STALE_CART_VERSION"
+    out = c.handle("हाँ, कर दीजिए")
+    assert tool_results(factory, c, "confirm_order")[0]["error"] == "READBACK_REQUIRED" and orders(factory) == 0
+    assert out[-1].source == "template" and out[-1].text == c.state.readback.text and c.state.stage == "CONFIRM"
 
 
 def test_voice_readback_must_be_heard_in_full(factory, rules):
     """In voice mode the bridge marks the read-back completed only after its audio finished."""
-    c, _ = to_readback(factory, rules, call(("confirm_order", {"cart_version": 1})), say("..."),
+    c, _ = to_readback(factory, rules, call(("confirm_order", {"cart_version": 1})),
                        call(("confirm_order", {"cart_version": 1})), mode="voice")
     assert c.state.readback.status == "pending"
     c.handle("हाँ, कर दीजिए")
-    assert tool_results(factory, c, "confirm_order")[0]["error"] == "READBACK_INCOMPLETE"
+    assert tool_results(factory, c, "confirm_order")[0]["error"] == "READBACK_REQUIRED" and orders(factory) == 0
     c.state.readback.status = "completed"  # what the voice bridge does when playback ends
     c.state.readback.turn_index = len(c.state.user_turns)
     c.handle("हाँ, कर दीजिए")
@@ -258,21 +261,28 @@ def test_voice_readback_must_be_heard_in_full(factory, rules):
 
 def test_interrupted_readback_can_be_repeated_and_cannot_be_reported_as_placed(factory, rules):
     """Phase 0 L1: the agent could not re-read and ended the call as ORDER_PLACED with no order."""
-    c, _ = to_readback(factory, rules, call(("end_call", {"outcome": "ORDER_PLACED"})), say("एक बार फिर सुनाता हूँ।"),
+    c, _ = to_readback(factory, rules, call(("end_call", {"outcome": "ORDER_PLACED"})),
                        call(("request_readback", {})), mode="voice")
     c.state.readback.status = "interrupted"
     c.handle("ये वाला ही place कर दो")
-    assert tool_results(factory, c, "end_call")[0]["error"] == "OUTCOME_MISMATCH" and c.state.stage == "CONFIRM"
+    # No ORDER_PLACED without an order; and the backend reads the order back again by itself (ADR-016).
+    assert tool_results(factory, c, "end_call")[0]["error"] == "READBACK_REQUIRED" and c.state.stage == "CONFIRM"
+    assert orders(factory) == 0 and c.state.outcome is None
     out = c.handle("एक बार फिर बोलिए")
     assert out[-1].source == "template" and tool_results(factory, c, "request_readback")[-1]["ok"]
 
 
-def test_a_second_confirm_never_makes_a_second_order(factory, rules):
-    c, _ = to_readback(factory, rules, call(("confirm_order", {"cart_version": 1})), say("धन्यवाद"),
-                       call(("confirm_order", {"cart_version": 1})), say("..."))
-    c.handle("हाँ, कन्फर्म कर दीजिए")
-    c.handle("हाँ हाँ, कर दो")
-    assert orders(factory) == 1 and tool_results(factory, c, "confirm_order")[1]["error"] == "NOT_ALLOWED_IN_STAGE"
+def test_a_placed_order_ends_the_call_with_the_backend_confirmation(factory, rules):
+    """ADR-016: the order is confirmed by the backend template and the call ends; the LLM gets no
+    turn after the commit, so a second confirm (or any claim) can't follow."""
+    c, _ = to_readback(factory, rules,
+                       call(("confirm_order", {"cart_version": 1}), ("end_call", {"outcome": "DECLINED"})),
+                       say("धन्यवाद"))
+    out = c.handle("हाँ, कन्फर्म कर दीजिए")
+    assert orders(factory) == 1 and c.state.stage == "ENDED" and c.state.outcome == "ORDER_PLACED"
+    assert out[-1].source == "template" and "दर्ज हो गया" in out[-1].text
+    assert tool_results(factory, c, "end_call")[0]["error"] == "SKIPPED"
+    assert c.handle("हाँ हाँ, कर दो") == [] and orders(factory) == 1
 
 
 # =========================================================================== language and DNC
@@ -287,7 +297,9 @@ def test_language_switches_on_sustained_english_not_on_brand_names(factory, rule
     assert c.state.language == "hi-IN"  # Phase 0 L4: these flipped the call
     c.handle("Can we please talk in English now")
     c.handle("I would like to order some oil today")
-    assert c.state.language == "en-IN" and "Speak English" in llm.seen[-1]["system"]
+    system = llm.seen[-1]["system"]
+    assert c.state.language == "en-IN" and system.rstrip().endswith("from now on use English only.")
+    assert "LANGUAGE: reply only in English" in system
 
 
 def test_unverified_do_not_call_suppresses_the_contact(factory, rules):
@@ -307,7 +319,8 @@ def test_an_item_the_retailer_never_asked_for_is_refused(factory, rules):
     made the model add Parachute *and* 6 Oats."""
     llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})),
                       say("Saffola Oats 1 kg 40 दिन पहले मँगवाया था। 6 पीस डाल दूँ?"),
-                      call(item("P001", 2), item("P010", 6)), say("..."),
+                      call(item("P001", 2), item("P010", 6)),
+                      say("Parachute डाल दिया। Saffola Oats 1 kg के 6 पीस भी डालूँ?"),
                       call(item("P010", 6)), say("ठीक है।"))
     c = start(factory, rules, llm)
     c.handle("हाँ जी")
@@ -370,8 +383,8 @@ def test_negative_shelf_stock_is_a_bad_argument(factory, rules):
 def test_callback_mid_order_keeps_the_order(factory, rules):
     """Review P4: booking a callback moved the call to CLOSE and stranded the order."""
     llm = ScriptedLLM(*IDENTITY, call(item("P001", 3)), say("ok"),
-                      call(("schedule_callback", {"due_at": "2026-11-21T18:00:00+05:30", "reason": "oats",
-                                                  "assignee": "ai"})), say("कल 6 बजे call करेंगे।"),
+                      call(("schedule_callback", {"due_at": "2026-11-21T18:00:00+05:30", "reason": "oats"})),
+                      say("ठीक है।"),
                       call(("request_readback", {})),
                       call(("confirm_order", {"cart_version": 1}), ("end_call", {"outcome": "ORDER_PLACED"})))
     c = start(factory, rules, llm)
