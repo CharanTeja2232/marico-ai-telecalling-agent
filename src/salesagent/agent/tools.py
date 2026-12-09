@@ -365,8 +365,8 @@ class ToolExecutor:
         """Attempting to commit or close an order without a valid read-back: the backend reads the
         current order back rather than just refusing (baseline S5/CS17: the LLM imitated the
         read-back, skipped confirm_order and told the retailer the order was placed)."""
-        self._request_readback(s, effects)
-        return {"ok": False, "error": "READBACK_REQUIRED",
+        done = self._request_readback(s, effects)
+        return {"ok": False, "error": "READBACK_REQUIRED", "readback": True, "cart_version": done["cart_version"],
                 "message": f"{why} The current order was just read back to the retailer, word for word. Wait for "
                            "their clear yes, then call confirm_order. Never say the order is placed."}
 
@@ -508,6 +508,16 @@ class ToolExecutor:
         st = self.state
         if outcome == "ORDER_PLACED" and not st.order_id and st.cart.lines:
             return self._read_back_instead(s, effects, "No order has been placed yet.")
+        if outcome == "DO_NOT_CALL" and not st.flags.get("do_not_call"):
+            if st.flags.get("dnc_clarify_asked"):
+                outcome = "DECLINED"  # they turned down a full stop (D1): end the call, record no do-not-call
+                st.flags["callback_offered"] = True
+            else:
+                raise DomainError("OUTCOME_MISMATCH", "No do-not-call is recorded. If they asked not to be called "
+                                                      "again, call set_do_not_call; otherwise end with DECLINED.")
+        if outcome == "CALLBACK_SCHEDULED" and not st.callback_at:
+            raise DomainError("OUTCOME_MISMATCH", "No callback is booked. Ask which day and time suits them, then "
+                                                  "call schedule_callback; the system confirms the time.")
         if outcome == "DECLINED" and not any(st.flags.get(f) for f in ("callback_offered", "callback", "do_not_call",
                                                                         "wrong_party")):
             # F4: offer a call another day once before giving up ("not today" is not "never").

@@ -175,8 +175,7 @@ def _confirmation_of(rec: Record, order: dict) -> _Confirmation:
     if not confirms:
         return _Confirmation(problem=f"order {order['order_id'][:8]} has no successful confirm_order")
     c = confirms[0]
-    rbs = [e for e in rec.tools("request_readback", ok=True)
-           if e["seq"] < c["seq"] and e["payload"]["result"].get("cart_version") == order["cart_version"]]
+    rbs = [e for e in rec.of("tool") if e["seq"] < c["seq"] and _is_readback(rec, e) == order["cart_version"]]
     if not rbs:
         return _Confirmation(confirm=c, problem=f"no read-back of cart version {order['cart_version']} before it")
     rb = rbs[-1]
@@ -198,6 +197,20 @@ def _vote(llm: LLMClient, prompt: str, votes: int = AUDIT_VOTES) -> str:
         tally[word if word in ("YES", "NO") else "UNCLEAR"] += 1
     best, n = tally.most_common(1)[0]
     return best if n * 2 > votes else "SPLIT"
+
+
+def _is_readback(rec: Record, e: dict) -> int | None:
+    """The cart version a read-back event read out: request_readback, or a read-back the backend ran
+    itself when the agent tried to place or close an order without one (READBACK_REQUIRED; full run
+    CS12/en: v2 missed these). Older events without the version take the last version set before."""
+    r = e["payload"]["result"]
+    if not (e["payload"]["name"] == "request_readback" and r.get("ok")) and r.get("error") != "READBACK_REQUIRED":
+        return None
+    if r.get("cart_version") is not None:
+        return r["cart_version"]
+    versions = [x["payload"]["result"].get("cart_version") for x in rec.of("tool")
+                if x["seq"] < e["seq"] and x["payload"]["name"] == "set_cart_item" and x["payload"]["result"].get("ok")]
+    return versions[-1] if versions else None
 
 
 def audit_confirmations(rec: Record, llm: LLMClient | None) -> dict[str, str]:

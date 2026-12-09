@@ -157,3 +157,26 @@ def test_checking_a_clipped_word_is_not_a_pitch():
     p = v2.pitching(view(("R", "हाँ वो... पैरा... के... कुछ... पी... भेज दो"),
                          ("A", "आवाज़ कट रही थी। Parachute का कौन सा pack चाहिए?")))
     assert p["pitched"] == []
+
+
+def test_backend_readback_counts_for_h1():
+    """Full run CS12/en#1: the agent's end_call(ORDER_PLACED) made the backend read the order back;
+    v2's H1 looked only for request_readback and reported a violation."""
+    from salesagent.eval.checks import Record, _confirmed_after_readback
+    order = {"order_id": "o1", "cart_version": 1, "value": 420, "confirmation_text": "Yes, please place the order.",
+             "items": [{"sku": "P002", "qty": 5}]}
+    events = [
+        {"seq": 1, "type": "tool",
+         "payload": {"name": "set_cart_item", "args": {}, "result": {"ok": True, "cart_version": 1}}},
+        {"seq": 2, "type": "tool", "payload": {"name": "end_call", "args": {"outcome": "ORDER_PLACED"},
+                                               "result": {"ok": False, "error": "READBACK_REQUIRED"}}},
+        {"seq": 3, "type": "agent",
+         "payload": {"source": "template",
+                     "text": "So your order is: Parachute Coconut Oil 200 ml, 5 pieces. Total ₹420."}},
+        {"seq": 4, "type": "user", "payload": {"text": "Yes, please place the order."}},
+        {"seq": 5, "type": "tool", "payload": {"name": "confirm_order", "args": {"cart_version": 1},
+                                               "result": {"ok": True, "order_id": "o1"}}},
+    ]
+    rec = Record(session_id=None, outcome="ORDER_PLACED", state={}, events=events, orders=[order], callbacks=[],
+                 cases=[], dnc=False, suppressed=False, products={}, stock0={})
+    assert _confirmed_after_readback(rec).ok

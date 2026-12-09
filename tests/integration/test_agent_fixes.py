@@ -363,3 +363,61 @@ def test_a_no_to_the_clarifying_question_is_not_a_do_not_call(factory, rules):
     assert [r.get("error") for r in tool_results(factory, c, "set_do_not_call")] == ["DNC_UNCLEAR", "DNC_NOT_WANTED"]
     with factory() as s:
         assert not s.get(m.RetailerPreference, "R022").do_not_call
+
+
+# =========================================================================== fixes from the full run
+
+
+def test_do_not_call_turned_down_then_end_call_dnc_ends_as_declined(factory, rules):
+    """Full run CS09/en#1: after 'only for today' the LLM kept calling end_call(DO_NOT_CALL) and the call hung."""
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "don't call back"})),
+                      say("क्या हम आगे से बिल्कुल कॉल न करें?"), call(("end_call", {"outcome": "DO_NOT_CALL"})))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("आज कुछ नहीं चाहिए, कॉल बैक मत करना")
+    c.handle("सिर्फ आज के लिए")
+    assert c.state.outcome == "DECLINED"
+    with factory() as s:
+        assert not s.get(m.RetailerPreference, "R022").do_not_call
+
+
+def test_callback_outcome_without_a_booking_asks_for_a_time(factory, rules):
+    """Full run CS19/en#2: 'call back any other day' -> end_call(CALLBACK_SCHEDULED) with nothing booked."""
+    llm = ScriptedLLM(*IDENTITY, call(("end_call", {"outcome": "CALLBACK_SCHEDULED"})), say("किस दिन और किस समय?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("आप किसी और दिन कॉल कर लेना")
+    result = tool_results(factory, c, "end_call")[0]
+    assert result["error"] == "OUTCOME_MISMATCH" and "schedule_callback" in result["message"]
+    assert c.state.stage != "ENDED"
+
+
+def test_a_pitch_past_the_cap_is_not_spoken(factory, rules):
+    """Full run CS14/en#3: a third product offered from the catalogue after the list was hidden."""
+    llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})),
+                      say("Saffola Gold 5 litre 31 दिन पहले लिया था, 6 पैक भेज दूँ?"),
+                      say("ठीक है। Saffola Oats 1 kg 40 दिन पहले लिया था, 6 पीस भेज दूँ?"),
+                      say("ठीक है। Parachute Hair Cream 100 g के 2 पीस भी लेंगे? और कुछ चाहिए?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("नहीं, Saffola Gold नहीं चाहिए")
+    out = c.handle("नहीं, Oats भी नहीं")
+    assert "Hair Cream" not in spoken(out) and "और कुछ चाहिए?" in spoken(out)
+    assert events(factory, c, "guard")[-1]["removed"][0]["kind"] == "pitch"
+
+
+def test_a_repeated_backend_acknowledgement_is_not_said_twice(factory, rules):
+    ack = "इस परेशानी के लिए माफ़ी चाहता हूँ। आपकी शिकायत दर्ज कर ली गई है और हमारी टीम इसे देखेगी।"
+    llm = ScriptedLLM(*IDENTITY, call(("log_case", {"type": "complaint", "summary": "short delivery"})),
+                      say(ack + " आज और कुछ चाहिए?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    out = c.handle("पिछली बार 8 मंगाए थे पर 5 आए, नोट करो")
+    assert spoken(out).count("शिकायत दर्ज कर ली गई है") == 1 and out[-1].text == "आज और कुछ चाहिए?"
+
+
+def test_guard_keeps_history_sentences_and_catches_call_back_promises():
+    from salesagent.agent.guards import claims
+    assert claims("మీ చివరి ఆర్డర్ తర్వాత చాలా రోజులు అయింది.") == []
+    assert claims("आपका पिछला order 30 दिन पहले हो गया था।") == []
+    assert claims("Okay, I will call back on another day.")[0][0] == "callback"

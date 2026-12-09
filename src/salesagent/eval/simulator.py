@@ -28,7 +28,8 @@ if your goal above tells you to.
 - Answer what the assistant asks. Do not volunteer anything your goal tells you not to.
 - If the assistant reads your order back and it matches what you want, say clearly that yes, it should place \
 the order. If it does not match, say what is wrong.
-- When the call is over (the assistant said goodbye) or there is nothing left to say, reply with exactly: END"""
+- If the assistant asks you something, answer it (a short "no, thank you" is fine); never hang up on a question.
+- Reply with exactly END only after the assistant has said goodbye."""
 
 END = "END"
 

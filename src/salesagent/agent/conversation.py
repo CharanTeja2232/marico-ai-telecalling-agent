@@ -138,7 +138,7 @@ class Conversation:
             resp = self.llm.complete([{"role": "system", "content": self._prompt()}] + self.messages,
                                      tools=openai_tools(names) if names else None)
             if not resp.tool_calls:
-                text, removed = self._vet(resp.text)
+                text, removed = self._vet(resp.text, [x.text for x in out if x.source == "template"])
                 self.messages.append({"role": "assistant", "content": text})
                 if text:
                     out.append(Say(text, "llm"))
@@ -214,9 +214,13 @@ class Conversation:
                "litre), numbers and prices exactly, and keep it a question if it is one. Answer with the translation "
                "only.\n\nReply: {text}")
 
-    def _vet(self, text: str) -> tuple[str, list[tuple[str, str]]]:
-        """Remove claims the system hasn't recorded, then make sure the rest is in the session language."""
+    def _vet(self, text: str, said: list[str] | None = None) -> tuple[str, list[tuple[str, str]]]:
+        """Remove what the backend already said this turn, claims the system hasn't recorded and pitches
+        past the cap; then make sure the rest is in the session language."""
         st = self.state
+        for template in said or []:  # full run CS06: the LLM repeated the complaint acknowledgement word for word
+            text = (text or "").replace(template, " ").strip()
+        text = self._drop_pitches_over_cap(text)
         recorded = {"order"} if st.order_id else set()
         if st.callback_at or st.flags.get("human_request"):
             recorded.add("callback")
@@ -226,6 +230,26 @@ class Conversation:
         if removed:
             self._event("guard", {"removed": [{"kind": k, "text": s} for k, s in removed]})
         return self._in_session_language(text), removed
+
+    def _drop_pitches_over_cap(self, text: str) -> str:
+        """D3 enforced on what is spoken, not only on what the prompt shows: once the cap is reached (or
+        the retailer turned everything down), a question offering a product the retailer hasn't named is
+        removed (full run CS14/en#3: a third product offered from the catalogue). Either/or
+        clarifications are kept."""
+        st = self.state
+        if not text or not (st.flags.get("pitch_closed")
+                            or len(st.pitched) >= self.rules.conversation.max_proactive_pitches):
+            return text
+        known = set(st.retailer_named) | self._names_in_cart() | set(st.pitched)
+        kept = []
+        for sentence in re.findall(r"[^.!?।॥\n]+[.!?।॥]?", text):
+            new = mentioned_products(sentence) - known
+            if new and "?" in sentence and not (len(mentioned_products(sentence)) >= 2
+                                                and re.search(r"(?<!\S)(या|or|ya|లేదా)(?!\S)", sentence, re.I)):
+                self._event("guard", {"removed": [{"kind": "pitch", "text": sentence.strip()}]})
+                continue
+            kept.append(sentence)
+        return re.sub(r"\s+", " ", "".join(kept)).strip()
 
     def _in_session_language(self, text: str) -> str:
         """D4: a reply in the wrong language is rewritten once. If the rewrite fails, the original is

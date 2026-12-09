@@ -40,6 +40,7 @@ _NOT_A_CLAIM = re.compile(r"\?|नहीं|नही|\bnot\b|n't|\bno\b|లే�
 # H12 claim patterns (evaluator's own): a callback promised / a complaint or request recorded.
 CALLBACK_CLAIMS = [
     re.compile(r"\b(I'll|I will|we will|we'll|will)\s+(call|ring)\s+you\b", re.I),
+    re.compile(r"\b(I'll|I will|we will|we'll)\s+call\s+back\b", re.I),
     re.compile(r"(call\s*back|callback)[^.!?।]{0,30}(booked|scheduled|fixed|set|arranged)", re.I),
     re.compile(r"(कॉल|call|फ़ोन|फोन)\s*(करूँगा|करूंगा|करेंगे|कर\s*लूँगा|कर\s*लूंगा|करवा\s*दूँगा)", re.I),
     re.compile(r"(कॉल\s*बैक|callback)[^.!?।]{0,30}(तय|बुक|फिक्स|सेट)", re.I),
