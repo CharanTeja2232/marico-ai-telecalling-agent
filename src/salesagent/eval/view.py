@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from salesagent.agent import templates
 from salesagent.agent.confirmation import _has_any
 from salesagent.agent.numbers import numbers_in
-from salesagent.domain.catalog import mentioned_products
+from salesagent.domain.catalog import mentioned_products, product_aliases
 
 # --------------------------------------------------------------------------- evaluator phrase lists
 
@@ -155,6 +155,18 @@ def alternative_names(view: View) -> set[str]:
     return {p["name"] for p in view.products.values() if p["category"] in out_cats}
 
 
+def retailer_mentions(text: str) -> set[str]:
+    """Products the retailer named, including a clipped word on a bad line ("पैरा..." for पैराशूट):
+    an agent checking what it heard is not pitching (baseline CS18)."""
+    found = mentioned_products(text)
+    words = [w for w in re.findall(r"[ऀ-ॣ०-ॿ]+|[ఀ-౿]+|[^\W\d_]+", text.lower()) if len(w) >= 3]
+    for name, aliases in product_aliases().items():
+        stems = [a.lower() for a in aliases if " " not in a and len(a) > 3]  # single-word aliases only
+        if any(s.startswith(w) and s != w for w in words for s in stems):
+            found.add(name)
+    return found
+
+
 def pitching(view: View, max_pitches: int = 2) -> dict:
     """D3: at most `max_pitches` products brought up by the agent itself; a product the retailer
     turned down is never offered again; nothing is offered after a general rejection or "that's
@@ -173,7 +185,7 @@ def pitching(view: View, max_pitches: int = 2) -> dict:
     for x in view.transcript:
         text = x["text"]
         if x["who"] == "retailer":
-            named = mentioned_products(text)
+            named = retailer_mentions(text)
             clauses = [c for c in re.split(r"[,.;!?।॥\n]+", text) if c.strip()]
             wanted = {n for c in clauses if numbers_in(c) for n in mentioned_products(c)}
             for c in clauses:

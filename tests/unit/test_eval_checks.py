@@ -150,3 +150,10 @@ def test_order_claims_before_the_confirming_reply():
 def test_out_of_stock_from_the_brief_counts():
     assert v2.oos_shown(view(unavailable={"P002"}), "P002")
     assert not v2.oos_shown(view(), "P002")
+
+
+def test_checking_a_clipped_word_is_not_a_pitch():
+    """Baseline CS18: 'पैरा...' on a bad line, then the agent asked which Parachute pack."""
+    p = v2.pitching(view(("R", "हाँ वो... पैरा... के... कुछ... पी... भेज दो"),
+                         ("A", "आवाज़ कट रही थी। Parachute का कौन सा pack चाहिए?")))
+    assert p["pitched"] == []
