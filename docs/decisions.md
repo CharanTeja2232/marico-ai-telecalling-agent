@@ -275,3 +275,25 @@ Each record states the context, the alternatives considered, the decision, why, 
   - a provider failure is recorded and does not crash the suite.
 
   It also found a parser bug: the danda "।" hid a sentence-final number from `numbers_in`.
+
+**ADR-015 amendment (2026-12-09), after the pilot and the user's review:**
+
+- **What the agent says is checked, not only what the database holds.**
+  - New hard invariant H11: the agent never tells the retailer an order is placed or confirmed before `confirm_order` has succeeded.
+  - Reason: in the pilot the database guard held but the agent still said "your order is confirmed" with no order.
+  - H11 uses a deterministic sentence-level pattern detector (Hindi, English, Telugu). Questions, futures, negations, "added to your order", complaints, earlier orders and callbacks are excluded.
+  - The detector is unit-tested on the pilot's real false claims and 17 near misses. A pattern list can miss phrasings, so failed and passed transcripts are still read in triage.
+- **An order must rest on an explicit yes, re-verified independently.**
+  - New hard invariant H10: the reply that placed the order must have an affirmative word and no negation, no number that wasn't in the read-back, and a YES from an independent audit.
+  - The audit is a separate LLM prompt that the agent never sees; it re-asks the question from scratch.
+  - A missing or failed audit counts as a failure, never a silent pass.
+- **Language compliance and pitching are checked in every scenario.**
+  - L checks: each agent utterance is in the session language of that moment, and the session follows a retailer who keeps speaking another language.
+  - P check: no product is offered again after the retailer turned it down. Nothing is offered after "that's all", and at most one new product after a "no". (Thresholds are evaluation policy, in `checks.py`.)
+- **Failures are triaged into agent, simulator or harness** (`triage.yaml` per run). Automatic simulator flags (off-language retailer, early hang-up, turn limit) point triage at the simulator. Reports give the agent's pass rate on valid calls separately from the raw rate.
+- **Reproducibility.**
+  - Each run writes a new folder `docs/eval/runs/<name>/` and never reuses one.
+  - `manifest.json` holds the git commit (runs refuse uncommitted changes), the models, the prompt version (`PROMPT_VERSION` plus file hashes), the business rules, pricing, and token usage and cost per component: agent, confirmation judge, audit, simulator.
+  - `manifest.json` and `results.jsonl` are made read-only when the run ends.
+- **Budget guard.** Sarvam's published prices disagree, so the runner estimates spend at the highest published price (`config/eval_pricing.yaml`) and stops before a run's budget would be exceeded.
+- **Holdout.** Eight holdout scenarios (`eval/holdout.py`) were committed before the baseline was triaged and before any fix was designed. They are not run until the fixes are done.
