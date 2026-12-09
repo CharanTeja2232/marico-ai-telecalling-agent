@@ -1,144 +1,160 @@
 # Marico AI Telecalling Agent
 
-A prototype AI voice agent that phones General Trade (kirana) retailers in Hindi, English or Telugu. It:
+A working prototype of an AI voice agent that phones General Trade (kirana) retailers in Hindi, English or Telugu, and works like a good sales representative:
 
-- identifies the retailer before revealing anything about their account
-- suggests products based on their purchase history
-- checks the distributor's live stock and billing price
-- captures an order only after reading it back in full and hearing an explicit yes
+- It confirms it is speaking to the right shop before revealing anything about the account.
+- It recommends what is **due** from the retailer's purchase history, in a quantity that lasts until their next usual order, and checks the distributor's **live stock** first.
+- It answers questions on prices and pack sizes from the **billing price list**. Prices never come from the language model.
+- It understands colloquial quantities, refuses "10 boxes" it can't convert, and handles changes mid-order.
+- It reads the order back **word for word** and places it only on an **explicit yes**. In voice, the read-back must have been heard in full.
+- It writes a structured order and sends it to the distributor's order system through an idempotent outbox.
+- It handles "not today" with one callback offer, complaints, requests for a person, and do-not-call.
 
-It also handles callbacks, complaints, requests for a human, and do-not-call requests.
+Built for Marico's *AI-Powered General Trade Telecalling* build challenge. All data is synthetic.
 
-Built for Marico's "AI-Powered General Trade Telecalling" challenge. All data is synthetic.
+**Submission index:** [docs/delivery/README.md](docs/delivery/README.md) has deliverables A–E and a requirement-by-requirement cross-check. **Demo walkthrough:** [docs/delivery/demo.md](docs/delivery/demo.md).
 
-**Status:** Phase 6 (voice) in progress; Phases 0–5 are complete. See [docs/progress.md](docs/progress.md).
+## Results
 
-## Inputs
+| What | Result | Report |
+|---|---|---|
+| Simulated suite: 168 calls, 25 scenarios, Hindi, English and Telugu, an LLM-played retailer, checked against the database | Baseline **44%** of valid calls, 20 hard-invariant violations. Final **96.3%** (157/163), **0** hard violations, 0 false acknowledgements | [docs/eval/](docs/eval/README.md) |
+| Fresh holdout (unseen scenarios) | **13/14**, 0 hard violations | [phase5-final](docs/eval/2026-12-09-phase5-final.md) |
+| Text/voice parity | 7 scripted calls and 13 replayed real-LLM calls: identical words, tool calls and database results | [replay-notes](docs/eval/voice-live/replay-notes.md) |
+| Live voice validation, under a hard ₹40 budget | In progress: bring-up plus the six surprise scenarios | [docs/eval/voice-live/](docs/eval/voice-live/matrix.md) |
+| Automated tests | 496 (`pytest`) | |
 
-| File | What it is |
-|---|---|
-| `Marico_Candidate_Challenge (002).pdf` | Challenge brief, deliverables and evaluation weights |
-| `Marico_Synthetic_Data.xlsx` | Synthetic workbook: 100 retailers, 20 SKUs, 1,000 purchase-history rows, 200 inventory rows, preferences, 19 call scenarios |
-| `Marico_Synthetic_Data(Call_Scenarios).csv` | Export of the workbook's Call_Scenarios sheet |
+## How it works
 
-## Stack
+```mermaid
+flowchart LR
+    R((Retailer)) <-->|voice| P[Pipecat: VAD, turn-taking,<br/>Saaras STT, Bulbul TTS]
+    P <--> B[Voice bridge: one turn at a time,<br/>read-back playback, barge-in, echo]
+    B <--> C[Agent core: LLM + stage machine,<br/>tools, guards, templates, request ledger]
+    C <--> D[(Postgres: retailers, stock, prices,<br/>carts, orders, events)]
+    D -->|outbox, Idempotency-Key| O[Distributor OMS]
+    D --> UI[Operator dashboard]
+    S[Scheduler + call briefs] --> D
+```
 
-Python 3.12, Pipecat (voice pipeline), Sarvam (Saaras speech-to-text, Bulbul text-to-speech, Sarvam LLM), Postgres in Docker, FastAPI, React. The reasoning behind each choice is in [docs/decisions.md](docs/decisions.md); how the pieces fit is in [docs/architecture.md](docs/architecture.md).
+- One tool-calling LLM converses.
+- A deterministic stage machine (VERIFY → ORDER ⇄ CONFIRM → CLOSE) decides which tools it may use.
+- Backend templates say every consequential outcome.
+- Every decision is explained in [docs/decisions.md](docs/decisions.md) (ADR-001 to ADR-019).
+- Full diagrams are in [docs/architecture.md](docs/architecture.md).
 
 ## Setup
 
-Requirements: macOS or Linux, Python 3.12, a Sarvam API key, and a Docker runtime. On macOS, Colima works: `brew install colima docker docker-compose`, then `colima start`.
+**Requirements:**
+
+- macOS or Linux, with Python 3.12;
+- a Docker runtime. On macOS, Colima works: `brew install colima docker docker-compose`, then `colima start`;
+- a Sarvam API key. Only needed for live calls; the tests need no key.
+
+Create a virtual environment:
 
 ```bash
 python3.12 -m venv .venv
 ```
 
+Install the package with its dev and voice extras:
+
 ```bash
 .venv/bin/pip install -e ".[dev,voice]"
 ```
+
+Create your settings file:
 
 ```bash
 cp .env.example .env
 ```
 
-Then open `.env` and set `SARVAM_API_KEY`. Never commit `.env`.
+Then set `SARVAM_API_KEY` in `.env`. Never commit `.env`.
 
-Start Postgres (port 5433; creates `salesagent` and `salesagent_test`):
+Start Postgres on port 5433. This creates the `salesagent`, `salesagent_test` and `salesagent_eval` databases:
 
 ```bash
 docker compose up -d
 ```
 
-Load the workbook and regenerate the data-quality report:
+Load the workbook. Place `Marico_Synthetic_Data.xlsx` in the repository root or in `data/`, then:
 
 ```bash
 .venv/bin/python -m salesagent.db.ingest --reseed --report docs/data-quality.md
 ```
 
-Run the tests. The database tests fail rather than skip if Postgres is not running:
+Run the tests. The database tests fail rather than skip if Postgres is down:
 
 ```bash
 .venv/bin/python -m pytest
 ```
 
-## Talk to the agent (text mode)
+## Run it
 
-Play the retailer in the terminal. This uses the real Sarvam LLM and writes to the development database:
+**Dashboard** at http://localhost:8000. It shows the day plan, call briefs, live calls, orders with their OMS record, cases, callbacks, latency and cost:
+
+```bash
+.venv/bin/python -m salesagent.api.main
+```
+
+**Voice call in the browser.** This uses paid Sarvam speech APIs and is refused by the spend gate when `config/voice_budget.yaml`'s cap could be crossed. Start it, open http://localhost:7860/client with headphones, and press Connect:
+
+```bash
+.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R022 --label demo
+```
+
+**Text mode in the terminal.** This uses the real LLM, about ₹0.2 a call:
 
 ```bash
 .venv/bin/python -m salesagent.agent.cli R022 -v
 ```
 
-Replay a scripted call:
-
-```bash
-.venv/bin/python -m salesagent.agent.cli R022 --script scripts/calls/hi_order_r022.txt -v
-```
-
-## Talk to the agent (voice, in the browser)
-
-The same agent core, with Pipecat, Saaras and Bulbul. This uses paid Sarvam speech APIs and writes to the development database. Use headphones. Start it, open http://localhost:7860/client and press Connect:
-
-```bash
-.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R022
-```
-
-Per-stage latency (p50 and p95) across voice calls:
+**Voice latency per stage**, p50 and p95:
 
 ```bash
 .venv/bin/python -m salesagent.voice.report
 ```
 
-## Phase 0 spike
-
-Throwaway scripts that test the voice stack and models before the real build (details in [docs/spikes/phase0-report.md](docs/spikes/phase0-report.md)).
-
-LLM tool-calling accuracy and latency (36 scripted utterances, 3 runs):
+**Score a live call:**
 
 ```bash
-.venv/bin/python spikes/phase0/check_llm_tools.py
+.venv/bin/python -m salesagent.voice.scorecard A0-hi
 ```
 
-Text-to-speech samples and a speech-to-text round trip (WAV files go to `spikes/phase0/out/speech/`):
+**Simulated evaluation suite.** This is paid; read [docs/eval/README.md](docs/eval/README.md) first:
 
 ```bash
-.venv/bin/python spikes/phase0/check_speech.py
-```
-
-Live voice bot in the browser. Start it, open http://localhost:7860/client and press Connect:
-
-```bash
-.venv/bin/python spikes/phase0/voice_bot.py -t webrtc
-```
-
-Latency summary from the live sessions:
-
-```bash
-.venv/bin/python spikes/phase0/latency.py
+.venv/bin/python -m salesagent.eval.run --help
 ```
 
 ## Repository layout
 
 ```text
-CLAUDE.md            working instructions for Claude Code
-src/salesagent/      application code (Phase 1 so far: config, db models, ingestion, data quality)
-config/              business_rules.yaml (thresholds), db-init/ (test database)
-tests/               unit/ (no database) and integration/ (Postgres)
-docs/                plan, decisions, architecture, progress, data quality, spike and eval reports
-spikes/phase0/       Phase 0 throwaway code; outputs in spikes/phase0/out/ (git-ignored)
-docker-compose.yml   local Postgres
-.env.example         settings template
+src/salesagent/
+  agent/       agent core: Conversation loop, tools, stage machine, prompts, templates, guards,
+               confirmation checks, language policy, request ledger, LLM adapter, CLI
+  domain/      catalog, inventory, cart, orders (transactional commit), sessions, cases, OMS outbox
+  recommend/   due rules, quantities, cross-sell and upsell, call briefs, day scheduler
+  voice/       Pipecat pipeline, bridge, spend meter, live matrix, scorecard, latency report
+  api/         operator dashboard (FastAPI + one static page), mock OMS
+  eval/        scenario harness: personas, LLM-played retailer, deterministic checks, runner, reports
+  db/          models (Postgres), workbook ingestion, data-quality report
+config/        business_rules.yaml, languages.yaml (templates, word lists), pricing, voice budget
+tests/         unit/ (no database) and integration/ (Postgres)
+docs/          delivery/ (deliverables A–E), architecture, decisions, build plan, progress,
+               eval/ (reports and run evidence), spikes/, interview/ (study guide)
+spikes/phase0/ throwaway Phase 0 experiments
 ```
-
-The planned application layout (`src/salesagent/`, `tests/`, `web/`, `config/`) is in [docs/build-plan.md §2](docs/build-plan.md#2-repository-structure).
 
 ## Documentation
 
 | Document | Purpose |
 |---|---|
-| [docs/build-plan.md](docs/build-plan.md) | Living implementation plan: phases, acceptance criteria, schema, tool contracts, business rules |
+| [docs/delivery/](docs/delivery/README.md) | Submission: deliverables A–E, cross-check, demo walkthrough |
+| [docs/architecture.md](docs/architecture.md) | Components, call lifecycle, voice turn, with diagrams |
 | [docs/decisions.md](docs/decisions.md) | Architecture decision records |
-| [docs/architecture.md](docs/architecture.md) | Architecture, call workflow and voice pipeline, with diagrams |
-| [docs/progress.md](docs/progress.md) | Current phase, done, blockers, next steps |
-| [docs/spikes/](docs/spikes/) | Experiment findings |
-| [docs/eval/](docs/eval/) | Scenario evaluation results |
+| [docs/eval/](docs/eval/README.md) | Evaluation method, baseline, improvement cycle, final results, voice validation |
+| [docs/build-plan.md](docs/build-plan.md) | Phases, acceptance criteria, schema, tool contracts, business rules |
+| [docs/progress.md](docs/progress.md) | What is done, in progress and next |
+| [docs/spikes/phase0-report.md](docs/spikes/phase0-report.md) | Model and voice-stack experiments |
+| [docs/interview/CORE_STUDY_GUIDE.md](docs/interview/CORE_STUDY_GUIDE.md) | Study guide to the project, from first principles |
