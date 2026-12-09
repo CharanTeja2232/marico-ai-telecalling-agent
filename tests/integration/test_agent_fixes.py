@@ -665,3 +665,37 @@ def test_hx5_te_replay_from_the_saved_run_is_no_longer_a_do_not_call(factory, ru
     assert c.state.outcome == "DECLINED"
     with factory() as s:
         assert not s.get(m.RetailerPreference, "R053").do_not_call
+
+
+# =========================================================================== live A0 (2026-12-09): a quantity answering an offer
+
+A0_OFFER = "जी, आपका ऑर्डर लेने के लिए कॉल किया है। आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। क्या अभी उसके 6 पीस चाहिए?"
+
+
+def _a0_offer_then(factory, rules, offer, reply):
+    llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})), say(offer),
+                      call(("set_cart_item", {"sku_id": "P007", "quantity": 2, "unit": "5 litre pack",
+                                              "raw_phrase": "2 piece"})), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी, बोलिए।")
+    c.handle(reply)
+    return c, tool_results(factory, c, "set_cart_item")[0]
+
+
+def test_a_quantity_in_reply_to_a_single_product_offer_adds_it(factory, rules):
+    """Live A0: 'क्या अभी उसके 6 पीस चाहिए?' -> '2 piece चाहिए।' was refused twice (no yes-word), and the
+    LLM then told the retailer it had noted the item."""
+    c, result = _a0_offer_then(factory, rules, A0_OFFER, "2 piece चाहिए।")
+    assert result["ok"] and c.state.cart.lines["P007"].quantity == 2
+
+
+@pytest.mark.parametrize("offer, reply", [
+    (A0_OFFER, "नहीं, 2 piece Parachute चाहिए।"),  # a no: not this product
+    (A0_OFFER, "Parachute 500 ml के 2 पीस भी।"),  # names another product: not an answer to this offer
+    ("Saffola Gold 5 litre के 6 पीस या Saffola Oats 1 kg के 4 पीस चाहिए?", "2 चाहिए।"),  # two products offered
+    ("Saffola Gold 1 litre चाहिए या 5 litre?", "2 चाहिए।"),  # two packs offered
+    ("आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था।", "2 piece चाहिए।"),  # no question asked
+])
+def test_a_bare_quantity_stays_ambiguous_when_the_offer_was(factory, rules, offer, reply):
+    _, result = _a0_offer_then(factory, rules, offer, reply)
+    assert not result["ok"] and result["error"] in ("ITEM_NOT_REQUESTED", "PACK_NOT_STATED")

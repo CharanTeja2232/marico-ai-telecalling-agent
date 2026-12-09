@@ -33,7 +33,15 @@ from salesagent.config import BusinessRules
 from salesagent.db import models as m
 from salesagent.domain import cart as carts
 from salesagent.domain import cases, inventory, orders, sessions
-from salesagent.domain.catalog import alternatives, check_unit, get_product, mentions_product, pack_key, pack_mentions
+from salesagent.domain.catalog import (
+    alternatives,
+    check_unit,
+    get_product,
+    mentioned_products,
+    mentions_product,
+    pack_key,
+    pack_mentions,
+)
 from salesagent.domain.clock import IST
 from salesagent.domain.errors import DomainError
 from salesagent.languages import CODES
@@ -275,6 +283,21 @@ class ToolExecutor:
     def _said_yes_to_agent(self) -> bool:
         return words_check(self.state.last_user_text, self.state.language)[0]
 
+    def _answers_offer(self, product: m.Product) -> bool:
+        """A quantity, with no "no", in reply to a question that offered exactly this product in at most
+        this one pack, is asking for it: "Saffola Gold 5 litre ... क्या उसके 6 पीस चाहिए?" -> "2 piece चाहिए".
+        Live A0 (2026-12-09): refused twice because the reply had no yes-word, and the LLM then told the
+        retailer it had noted the item. Several products or packs offered, or a no, stay ambiguous."""
+        agent, reply = self.state.last_agent_text, self.state.last_user_text
+        if "?" not in agent or mentioned_products(agent) != {product.product_name}:
+            return False
+        offered_packs, key = pack_mentions(agent), pack_key(product.pack_size_label)
+        if offered_packs and offered_packs != {key}:
+            return False
+        if mentioned_products(reply) - {product.product_name}:
+            return False  # they named something else: "Parachute 500 ml के 2 पीस भी" is not a yes to Oats (Phase 4)
+        return bool(numbers_in(reply)) and not _has_any(reply, templates.words("decline"))
+
     def _require_retailer_asked(self, product: m.Product) -> None:
         """A new line needs the retailer's own words behind it: they named the product in this call,
         or said yes to the agent's suggestion of it, or are answering a reconfirmation about it.
@@ -287,6 +310,8 @@ class ToolExecutor:
         if p and p.sku_id == product.sku_id:
             return
         if self._said_yes_to_agent() and mentions_product(self.state.last_agent_text, product.product_name):
+            return
+        if self._answers_offer(product):
             return
         raise DomainError("ITEM_NOT_REQUESTED",
                           f"The retailer has not asked for {product.product_name} {product.pack_size_label} in their "
@@ -305,6 +330,8 @@ class ToolExecutor:
         agent_offered = key in pack_mentions(self.state.last_agent_text)
         if agent_offered and (self._said_yes_to_agent() or key[0] in numbers_in(self.state.last_user_text)):
             return  # "Saffola Gold 5 litre, 6 packs?" -> "yes"; or "200, 500 or 1 litre?" -> "500 वाला"
+        if agent_offered and self._answers_offer(product):
+            return  # "Saffola Gold 5 litre, 6 packs?" -> "2 piece चाहिए" (live A0)
         options = ", ".join(sorted(packs))
         raise DomainError("PACK_NOT_STATED", f"{product.product_name} comes in {options}. Ask which pack they "
                                              "want; do not choose for them.", packs=sorted(packs))
