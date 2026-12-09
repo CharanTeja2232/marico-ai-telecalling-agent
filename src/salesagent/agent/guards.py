@@ -31,12 +31,12 @@ CLAIMS: dict[str, list[re.Pattern]] = {
         re.compile(r"(कॉल|call)\s*(करूँगा|करूंगा|करेंगे|कर\s*लूँगा|कर\s*लूंगा)", re.I),
         re.compile(r"కాల్\s*(చేస్తాను|చేస్తాం|చేస్తారు)", re.I),
     ],
-    "case": [
-        re.compile(r"(complaint|request|feedback)[^.!?।]{0,30}?(registered|noted|logged|recorded|passed)", re.I),
-        re.compile(r"(noted|registered|logged)\s+(your|the|this)", re.I),
-        re.compile(r"(शिकायत|complaint|बात|माँग|request)[^.!?।]{0,30}?(दर्ज|नोट|note)\s*(कर|हो)", re.I),
-        re.compile(r"(नोट|note)\s*कर\s*(ली|लिया|लिए|लेता|दी)", re.I),
-        re.compile(r"(ఫిర్యాదు|complaint)[^.!?।]{0,30}?(నమోదు|నోట్)|నోట్\s*చేసుకున్నాను|నోట్\s*చేశాను", re.I),
+    "case": [  # needs a complaint/request word: "15 packs note कर लिए" is about order items
+        re.compile(r"(शिकायत|complaint|समस्या|परेशानी|कमी|गड़बड़ी|माँग|मांग|request|बात|issue|problem|concern|"
+                   r"ఫిర్యాదు|సమస్య|ఇబ్బంది|విషయం)[^.!?।]{0,40}(registered|noted|logged|recorded|passed|दर्ज|नोट|note|"
+                   r"నమోదు|నోట్)", re.I),
+        re.compile(r"(registered|noted|logged|recorded)\s+(your|the|this)\s+(complaint|request|issue|problem|concern)",
+                   re.I),
     ],
 }
 

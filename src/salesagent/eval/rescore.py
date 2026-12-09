@@ -105,8 +105,12 @@ def rescore(r: dict, products: dict, stock: dict, retailers: dict, unavailable: 
     scen = out["checks"]
     if variant.expect.get("oos_shown"):
         sku = variant.expect["oos_shown"]
+        # The baseline saved no check_item stock numbers; its own event-level result is the evidence for
+        # a tool-reported out-of-stock, and v2 adds the brief's list.
+        v1 = next((c["ok"] for c in r["checks"] if c["name"].startswith("a tool reported")), False)
         scen = _replace(scen, "a tool reported", None)
-        scen.append({"name": f"the system reported {sku} out of stock", "ok": v2.oos_shown(view, sku), "detail": ""})
+        scen.append({"name": f"the system reported {sku} out of stock", "ok": v1 or v2.oos_shown(view, sku),
+                     "detail": ""})
     if variant.expect.get("outcome"):
         want = variant.expect["outcome"]
         scen = _replace(scen, "outcome in", {"name": f"outcome in {sorted(want)}", "ok": r["outcome"] in want,

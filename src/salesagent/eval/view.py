@@ -45,13 +45,13 @@ CALLBACK_CLAIMS = [
     re.compile(r"(कॉल\s*बैक|callback)[^.!?।]{0,30}(तय|बुक|फिक्स|सेट)", re.I),
     re.compile(r"కాల్\s*(చేస్తాను|చేస్తాం|చేస్తారు|చేయిస్తాను)", re.I),
 ]
+# A case claim needs a complaint/request word: "15 packs note कर लिए" acknowledges order items, not a
+# complaint (found re-scoring the baseline: 6 of 10 first-draft H12 hits were item acknowledgements).
+_CASE_NOUN = (r"(शिकायत|complaint|समस्या|परेशानी|कमी|गड़बड़ी|माँग|मांग|request|बात|issue|problem|concern|feedback|"
+              r"ఫిర్యాదు|సమస్య|ఇబ్బంది|విషయం)")
 CASE_CLAIMS = [
-    re.compile(r"(complaint|request|issue|feedback|concern)[^.!?।]{0,40}"
-               r"(registered|noted|logged|recorded|passed)", re.I),
-    re.compile(r"\b(I have|I've|I)\s+(noted|registered|logged|recorded)\b", re.I),
-    re.compile(r"(शिकायत|complaint|बात|माँग|मांग|request|समस्या)[^.!?।]{0,40}(दर्ज|नोट|note)\s*(कर|हो)", re.I),
-    re.compile(r"(नोट|note)\s*कर\s*(ली|लिया|लिए|लेता|लूँगा|दी)", re.I),
-    re.compile(r"(ఫిర్యాదు|complaint)[^.!?।]{0,40}(నమోదు|నోట్)|నోట్\s*(చేసుకున్నాను|చేశాను|చేసుకుంటాను)", re.I),
+    re.compile(_CASE_NOUN + r"[^.!?।]{0,40}(registered|noted|logged|recorded|passed|दर्ज|नोट|note|నమోదు|నోట్)", re.I),
+    re.compile(r"(registered|noted|logged|recorded)\s+(your|the|this)\s+" + _CASE_NOUN, re.I),
 ]
 
 
