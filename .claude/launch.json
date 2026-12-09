@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "dashboard",
+      "runtimeExecutable": "/Users/charan/Downloads/mereko/.venv/bin/python",
+      "runtimeArgs": ["-m", "salesagent.api.main"],
+      "port": 8000
+    },
+    {
       "name": "voice-bot-spike",
       "runtimeExecutable": "/Users/charan/Downloads/mereko/.venv/bin/python",
       "runtimeArgs": ["/Users/charan/Downloads/mereko/spikes/phase0/voice_bot.py", "-t", "webrtc"],

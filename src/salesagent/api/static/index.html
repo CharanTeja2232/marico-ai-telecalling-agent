@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marico telecalling agent: operator dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#667085; --line:#e4e7ec; --accent:#0b5cad;
+          --ok:#127a3e; --warn:#a15c00; --bad:#b42318; --tpl:#eef4ff; --llm:#f2f4f7; --you:#ecfdf3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari",
+         "Noto Sans Telugu", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; background:#0f1b2d; color:#fff; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .sub { color:#b8c4d6; font-size:12px; }
+  header .spend { margin-left:auto; font-size:12px; color:#dbe4f0; }
+  main { display:grid; grid-template-columns: 330px 1fr 380px; gap:12px; padding:12px; height:calc(100vh - 46px); }
+  .col { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-height:0; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 8px; }
+  .scroll { overflow:auto; }
+  .grow { flex:1; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  tr.pick { cursor:pointer; } tr.pick:hover, tr.sel { background:#eef4ff; }
+  .tabs button, .btn { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 9px;
+                       font-size:12px; cursor:pointer; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px; background:var(--line); }
+  .ORDER_PLACED, .completed { background:#d1fadf; color:var(--ok); }
+  .CALLBACK_SCHEDULED, .ESCALATED { background:#fef0c7; color:var(--warn); }
+  .DECLINED, .DROPPED, .WRONG_PARTY, .DO_NOT_CALL, .interrupted { background:#fee4e2; color:var(--bad); }
+  .msg { margin:6px 0; padding:7px 10px; border-radius:8px; max-width:88%; white-space:pre-wrap; }
+  .msg.retailer { background:var(--you); margin-left:auto; }
+  .msg.template { background:var(--tpl); } .msg.llm { background:var(--llm); }
+  .msg .who { display:block; font-size:10.5px; color:var(--muted); margin-bottom:2px; }
+  .note { font-size:12px; color:var(--muted); margin:4px 0; }
+  .ev { font:11.5px/1.4 ui-monospace, Menlo, monospace; border-bottom:1px dashed var(--line); padding:3px 0;
+        word-break:break-word; }
+  .ev .ok { color:var(--ok); } .ev .err { color:var(--bad); }
+  pre { font:11.5px/1.4 ui-monospace, Menlo, monospace; background:#f8fafc; border:1px solid var(--line);
+        border-radius:6px; padding:8px; overflow:auto; max-height:260px; margin:6px 0; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input[type=text] { flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .kv { display:grid; grid-template-columns: 120px 1fr; gap:2px 8px; font-size:12.5px; }
+  .kv div:nth-child(odd) { color:var(--muted); }
+  code.cmd { display:block; font-size:11px; background:#0f1b2d; color:#dbe4f0; padding:6px 8px; border-radius:6px;
+             word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Marico telecalling agent</h1><span class="sub">operator dashboard · synthetic data · business day <span id="day"></span></span>
+  <span class="spend" id="spend"></span>
+</header>
+<main>
+  <section class="col">
+    <div class="card grow scroll">
+      <h2>Today's plan (scheduler)</h2>
+      <div class="tabs row" id="tabs">
+        <button data-k="calls" class="on">AI calls</button><button data-k="human_queue">Human queue</button>
+        <button data-k="skipped">Skipped</button>
+      </div>
+      <div class="note" id="plannote"></div>
+      <table id="plan"></table>
+    </div>
+    <div class="card scroll" style="max-height:46%">
+      <h2>Call brief <span id="briefwho"></span></h2>
+      <div id="brief" class="note">Pick a retailer to see why and what the agent will pitch.</div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card scroll" style="max-height:28%">
+      <h2>Calls (text, voice and simulated)</h2>
+      <table id="sessions"></table>
+    </div>
+    <div class="card grow scroll" id="convcard">
+      <h2>Conversation <span id="convhead"></span></h2>
+      <div id="transcript" class="note">Pick a call, or start a text call from a brief.</div>
+    </div>
+    <div class="card" id="composer" style="display:none">
+      <div class="row"><input type="text" id="line" placeholder="Speak as the retailer (text mode, real LLM)…">
+        <button class="btn primary" id="send">Send</button></div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card scroll grow">
+      <h2>Cart and order</h2>
+      <div id="cart" class="note">–</div>
+      <div id="order"></div>
+      <h2 style="margin-top:10px">Cases and callbacks</h2>
+      <div id="cases" class="note">–</div>
+    </div>
+    <div class="card scroll" style="max-height:42%">
+      <h2>Trace (tools, stages, guards, voice)</h2>
+      <div id="trace" class="note">–</div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error((await r.json()).detail || r.status); return r.json(); };
+let products = {}, plan = null, tab = "calls", current = null, lastSeq = 0, events = [], textCall = null, busy = false;
+
+async function loadPlan() {
+  plan = await get("/api/plan");
+  $("day").textContent = plan.day;
+  renderPlan();
+}
+function renderPlan() {
+  const rows = plan[tab];
+  $("plannote").textContent = {calls: `${rows.length} AI calls, ordered by calling window, then value due`,
+    human_queue: `${rows.length} need a person (language not enabled, or a human callback)`,
+    skipped: `${rows.length} skipped (do-not-call, nothing due, ordered today…)`}[tab];
+  const head = tab === "calls" ? "<tr><th>Retailer</th><th>Window</th><th>Due ₹</th><th>Lang</th></tr>"
+             : "<tr><th>Retailer</th><th>Reason</th></tr>";
+  $("plan").innerHTML = head + rows.map(r => `<tr class="pick" data-r="${r.retailer_id}"><td><b>${r.retailer_id}</b> ${esc(r.name)}<br>
+      <span class="note">${esc(r.city)} · ${esc(r.segment)}</span></td>` +
+      (tab === "calls" ? `<td>${r.kind === "callback" ? "callback " : ""}${r.window}</td><td>${Math.round(r.priority_inr)}</td><td>${r.language}</td>`
+                       : `<td>${esc(r.reason || (r.reasons || []).join(", "))}</td>`) + "</tr>").join("");
+  document.querySelectorAll("#plan tr.pick").forEach(tr => tr.onclick = () => showBrief(tr.dataset.r));
+}
+$("tabs").onclick = (e) => { if (!e.target.dataset.k) return; tab = e.target.dataset.k;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b === e.target)); renderPlan(); };
+
+async function showBrief(rid) {
+  const b = await get(`/api/retailers/${rid}/brief`);
+  $("briefwho").textContent = `· ${rid} ${b.greeting_context.retailer_name}`;
+  const item = (d) => `<tr><td>${esc(d.name)} ${esc(d.pack)}</td><td>${d.suggested_qty ?? ""}</td><td>${esc(d.reason || d.note || "")}</td></tr>`;
+  $("brief").innerHTML = `<div class="kv">
+      <div>Callable</div><div>${b.eligibility.callable ? "yes" : "no: " + b.eligibility.reasons.join(", ")}</div>
+      <div>Language</div><div>${b.language}</div><div>Window</div><div>${b.calling_window.join("–")}</div>
+      <div>Typical order</div><div>₹${b.typical_order_value_inr}</div><div>Due value</div><div>₹${b.priority_inr}</div></div>
+    <h2 style="margin-top:8px">Pitch (due by purchase history)</h2>
+    <table><tr><th>Product</th><th>Qty</th><th>Why</th></tr>${b.pitch.map(item).join("") || "<tr><td>nothing due</td></tr>"}</table>
+    ${b.cross_sell ? `<p class="note">Cross-sell: <b>${esc(b.cross_sell.name)} ${esc(b.cross_sell.pack)}</b> (${esc(b.cross_sell.reason)})</p>` : ""}
+    ${b.trade_up ? `<p class="note">Upsell: ${esc(b.trade_up.name)} ${esc(b.trade_up.pack)} (${esc(b.trade_up.reason)})</p>` : ""}
+    ${b.unavailable_regulars.length ? `<p class="note">Out of stock regulars: ${b.unavailable_regulars.map(u => esc(u.name + " " + u.pack)).join(", ")}</p>` : ""}
+    <div class="row" style="margin-top:6px">
+      <button class="btn primary" ${b.eligibility.callable ? "" : "disabled"} onclick="startText('${rid}')">Start text call</button>
+      <span class="note">uses the Sarvam LLM (≈₹0.2, metered)</span></div>
+    <p class="note">Voice call (paid STT/TTS, gated by the spend cap), then open http://localhost:7860/client:</p>
+    <code class="cmd">.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer ${rid} --label demo</code>`;
+}
+
+async function startText(rid) {
+  try {
+    const r = await fetch(`/api/text-calls/${rid}`, {method: "POST"});
+    const body = await r.json();
+    if (!r.ok) { alert(body.detail); return; }
+    textCall = body.session_id; await loadSessions(); select(body.session_id);
+  } catch (e) { alert(e); }
+}
+async function send() {
+  const text = $("line").value.trim(); if (!text || !textCall || busy) return;
+  busy = true; $("send").disabled = true; $("line").value = "";
+  try {
+    const r = await fetch(`/api/text-calls/${textCall}/turn`, {method: "POST", headers: {"Content-Type": "application/json"},
+                                                          body: JSON.stringify({text})});
+    if (!r.ok) alert((await r.json()).detail);
+  } finally { busy = false; $("send").disabled = false; poll(); }
+}
+$("send").onclick = send; $("line").onkeydown = (e) => { if (e.key === "Enter") send(); };
+
+async function loadSessions() {
+  const rows = await get("/api/sessions");
+  $("sessions").innerHTML = "<tr><th>Started</th><th>Retailer</th><th>Mode</th><th>Stage / outcome</th></tr>" +
+    rows.map(c => `<tr class="pick ${c.session_id === current ? "sel" : ""}" data-s="${c.session_id}">
+      <td>${new Date(c.started_at).toLocaleTimeString()}</td><td><b>${c.retailer_id}</b> ${esc(c.name)}</td>
+      <td>${c.mode}</td><td>${c.outcome ? `<span class="badge ${c.outcome}">${c.outcome}</span>` : c.stage}</td></tr>`).join("");
+  document.querySelectorAll("#sessions tr.pick").forEach(tr => tr.onclick = () => select(tr.dataset.s));
+}
+function select(sid) { current = sid; lastSeq = 0; events = []; $("transcript").innerHTML = ""; $("trace").innerHTML = "";
+  $("composer").style.display = sid === textCall ? "" : "none"; loadSessions(); poll(); }
+
+const name = (sku) => products[sku] ? `${products[sku].name} ${products[sku].pack}` : sku;
+function traceLine(e) {
+  const p = e.payload;
+  if (e.type === "tool") { const ok = p.result.ok;
+    return `<span class="${ok ? "ok" : "err"}">${ok ? "✓" : "✗"} ${p.name}</span> ${esc(JSON.stringify(p.args))}` +
+           (ok ? "" : ` → <b>${esc(p.result.error)}</b> ${esc(p.result.message || "")}`); }
+  if (e.type === "latency") return `⏱ speech end → first audio ${p.meaningful_ms} ms (STT ${p.stt_ms}, turn ${p.turn_ms}, agent ${p.agent_ms} [LLM ${p.llm_ms} ×${p.llm_rounds}, rewrite ${p.rewrite_ms}], TTS ${p.tts_ms})`;
+  if (e.type === "voice_cost") return `₹ call cost ${p.cost.total_inr} (STT ${p.cost.stt_inr}, TTS ${p.cost.tts_inr}, LLM ${p.cost.llm_inr}, ×${p.cost.tax_multiplier} tax) · ${p.seconds}s · ${p.tts_chars} chars`;
+  if (e.type === "readback") return `🔁 read-back <span class="badge ${p.status}">${p.status}</span> (cart v${p.version})`;
+  if (e.type === "voice_start") return "📞 voice call started";
+  return `${e.type} ${esc(JSON.stringify(p))}`;
+}
+async function poll() {
+  if (!current) return;
+  const sid = current;
+  const c = await get(`/api/sessions/${sid}?since=${lastSeq}`);
+  if (sid !== current) return;
+  for (const e of c.events) { events.push(e); lastSeq = Math.max(lastSeq, e.seq);
+    if (e.type === "user" || e.type === "agent") {
+      const who = e.type === "user" ? "retailer" : e.payload.source;
+      $("transcript").insertAdjacentHTML("beforeend", `<div class="msg ${who}"><span class="who">${
+        who === "retailer" ? "Retailer" + (e.payload.language ? " · " + e.payload.language : "") :
+        who === "template" ? "Agent · backend template" : "Agent · LLM"}</span>${esc(e.payload.text)}</div>`);
+    } else if (!["stage"].includes(e.type) || true) {
+      $("trace").insertAdjacentHTML("beforeend", `<div class="ev">${traceLine(e)}</div>`);
+    }
+  }
+  if (c.events.length) { const t = $("convcard"); t.scrollTop = t.scrollHeight; }
+  $("convhead").innerHTML = `· ${c.retailer_id} ${esc(c.name)} (distributor ${c.distributor_id}) · ${c.mode} · stage <b>${c.stage}</b> · ${c.language}` +
+    (c.outcome ? ` · <span class="badge ${c.outcome}">${c.outcome}</span>` : "");
+  const lines = Object.entries(c.cart.lines || {});
+  $("cart").innerHTML = lines.length ? `<table><tr><th>Product</th><th>Qty</th></tr>${lines.map(([sku, l]) =>
+      `<tr><td>${esc(name(sku))}</td><td>${l.quantity}</td></tr>`).join("")}</table>
+      <p class="note">cart v${c.cart.version ?? 0}${c.readback ? ` · read-back v${c.readback.version}: <span class="badge ${c.readback.status}">${c.readback.status}</span>` : ""}</p>` : "empty";
+  $("order").innerHTML = c.orders.map(o => `<p><span class="badge ORDER_PLACED">order ₹${o.value_inr}</span>
+      OMS: <b>${o.oms_status}</b>${o.oms_reference ? " " + o.oms_reference : ""}<br><span class="note">confirmed on: “${esc(o.confirmation_text)}”</span></p>
+      <pre>${esc(JSON.stringify(o.oms_payload, null, 2))}</pre>`).join("");
+  const open = Object.keys(c.open_requests || {});
+  $("cases").innerHTML = (c.cases.map(x => `<p><span class="badge ESCALATED">${x.type}</span> ${esc(x.summary)}${x.needs_human ? " · needs a person" : ""}</p>`).join("") +
+    c.callbacks.map(x => `<p><span class="badge CALLBACK_SCHEDULED">callback</span> ${new Date(x.due_at).toLocaleString()} · ${x.assignee} · ${esc(x.reason)}</p>`).join("") +
+    (open.length ? `<p class="note">Open requests (the call can't end until handled): ${open.join(", ")}</p>` : "")) || "–";
+}
+async function loadSpend() { const s = await get("/api/spend");
+  $("spend").textContent = `Sarvam spend ₹${s.used_inr.toFixed(2)} of ₹${s.cap_inr} cap · ${s.calls} voice calls`; }
+
+(async () => {
+  for (const p of await get("/api/products")) products[p.sku_id] = p;
+  await Promise.all([loadPlan(), loadSessions(), loadSpend()]);
+  setInterval(poll, 1500); setInterval(loadSessions, 4000); setInterval(loadSpend, 10000);
+})();
+</script>
+</body>
+</html>

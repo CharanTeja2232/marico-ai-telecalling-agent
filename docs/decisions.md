@@ -422,3 +422,24 @@ Each record states the context, the alternatives considered, the decision, why, 
   - *Recorded transcripts:* the 13 Phase 5 real-LLM calls of the six surprise scenarios were replayed through text and voice, and were identical.
   - *Early yes:* a yes said while the read-back was still being prepared cannot confirm it, because its turn is queued before the playback report.
   - *Pending (paid, awaiting approval):* per-stage latency, end of speech to first meaningful audio p50 and p95, and the live test of the six surprise scenarios.
+
+## ADR-019: A minimal dashboard: FastAPI and one static page, no React
+
+- **Status:** Accepted, 2026-12-09. It revises build-plan Phase 7, which specified a React page and an event stream. The reason is the submission deadline of 10 December.
+- **Context:**
+  - The brief says "a visually impressive interface should not compensate for a non-functional agent".
+  - The dashboard's job is to make each surprise scenario's effect visible during the demo: transcript, stage, language, tool trace, cart, the structured order and its OMS record, cases, callbacks, latency and cost.
+  - Everything it shows is already in Postgres, because the agent writes state and events every turn.
+- **Alternatives:**
+  - React with Vite and server-sent events: the plan as written. It adds a Node toolchain and a build step, for no change in what is shown.
+  - Server-rendered templates.
+  - FastAPI JSON endpoints and one static HTML page that polls them.
+- **Decision: the last.**
+  - The code is `src/salesagent/api/main.py` and `src/salesagent/api/static/index.html`.
+  - The page polls every 1.5 s for new events since the last one it saw. A voice call running in the separate voice server appears turn by turn.
+  - The page holds no business logic.
+  - A text-mode call panel (real LLM) is a demo fallback if voice is unavailable. It is metered into the same spend ledger and gate as voice.
+- **Trade-offs:**
+  - Polling adds up to 1.5 s of display lag; it doesn't affect the call itself.
+  - There is no voice start button. A voice call starts from the CLI command that the page shows for the chosen retailer, because the voice server is a separate process with paid STT and TTS.
+  - The UI is functional, not polished.
