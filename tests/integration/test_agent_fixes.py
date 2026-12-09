@@ -667,9 +667,10 @@ def test_hx5_te_replay_from_the_saved_run_is_no_longer_a_do_not_call(factory, ru
         assert not s.get(m.RetailerPreference, "R053").do_not_call
 
 
-# =========================================================================== live A0 (2026-12-09): a quantity answering an offer
+# =========================================================================== live A0: a quantity answers an offer
 
-A0_OFFER = "जी, आपका ऑर्डर लेने के लिए कॉल किया है। आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। क्या अभी उसके 6 पीस चाहिए?"
+A0_OFFER = ("जी, आपका ऑर्डर लेने के लिए कॉल किया है। आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। "
+            "क्या अभी उसके 6 पीस चाहिए?")
 
 
 def _a0_offer_then(factory, rules, offer, reply):
