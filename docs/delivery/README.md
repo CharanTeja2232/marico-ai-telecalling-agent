@@ -67,12 +67,12 @@ The slides are HTML in `docs/submission/`, rebuilt with `python3 docs/submission
 
 | Scenario | Simulated, 6 calls each (Phase 5 final) | Live voice |
 |---|---|---|
-| S1 Hindi → English | 6/6 | `docs/eval/voice-live/` |
-| S2 Out-of-stock product | 6/6 | same |
-| S3 Complaint about the previous order | 6/6 | same |
-| S4 Quantity change midway | 5/6 | same |
-| S5 "10 boxes" instead of 10 pieces | 6/6 | same |
-| S6 Refuses an order, agrees to a callback | 6/6 | same |
+| S1 Hindi → English | 6/6 | Text-tested (real-LLM rehearsal pass); language switch on request shown live in S2-en |
+| S2 Out-of-stock product | 6/6 | **Live pass** (English, ₹1,560) |
+| S3 Complaint about the previous order | 6/6 | Text-tested (real-LLM rehearsal pass) |
+| S4 Quantity change midway | 5/6 | **Live pass** (Telugu, ₹1,368) |
+| S5 "10 boxes" instead of 10 pieces | 6/6 | Text-tested (real-LLM rehearsal pass) |
+| S6 Refuses an order, agrees to a callback | 6/6 | Text-tested (real-LLM rehearsal pass) |
 
 Each scenario's effect is visible on the dashboard: transcript, tool trace, cart, order JSON, cases and callbacks.
 

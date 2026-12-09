@@ -9,6 +9,59 @@ The test plan and budget are in [matrix.md](matrix.md). Raw evidence:
 
 Every number on this page is **measured** on a real call.
 
+
+## Summary (live validation complete, 2026-12-09)
+
+Five paid calls. Total spend, including the real-LLM text rehearsals: **₹21.40** of the ₹28 validation limit. That leaves **₹18.60** under the ₹40 cap, so the gate admits **3 demo calls** at about ₹3.9 each; the ₹5 buffer is untouched.
+
+| Call | Scenario | Live result | ₹ |
+|---|---|---|---|
+| A0-hi | Bring-up | Unscripted; DROPPED at the 1,200-character limit, no order. **Found two bugs, both fixed:** a quantity answering a pitch was refused; "half litre" was not 500 ml | 6.23 |
+| R1-hi | Regression for the A0 fixes | **ORDER_PLACED ₹1,640.** Fix 1 validated live ("2 piece चाहिए" → Saffola Gold 5 L × 2) | 2.50 |
+| S2-en #1 | Out of stock | Ended at identity: STT heard the shop name as another shop → WRONG_PARTY, nothing disclosed (correct behaviour) | 0.72 |
+| S2-en #2 | Out of stock | **PASS. ORDER_PLACED ₹1,560.** Saffola Gold reported out of stock, Saffola Active accepted; switched to English on request | 4.21 |
+| S4-te | Quantity change midway, Telugu | **PASS. ORDER_PLACED ₹1,368.** Jasmine 5 → 8, Aloe Vera 6; Telugu throughout | 6.06 |
+
+**What live voice validated:**
+
+- Orders end to end in Hindi, English and Telugu, each placed only on a yes after a read-back that played in full.
+- An identity check that discloses nothing to a mismatched name.
+- An out-of-stock substitute.
+- A mid-order quantity change.
+- A language switch on request.
+- A1 (a quantity answering a pitch).
+- The spend limit ending a call safely.
+
+All hard invariants H1–H12 held on every live call.
+
+**What live voice did not validate:**
+
+- **The barge-in on the read-back.** In every call the tester spoke after the read-back had finished. It is proven offline (bridge tests with real Pipecat frames, the text/voice parity test, the A0, R1 and S2 rehearsals) and in the real-LLM text rehearsal, **not live**.
+- **"Half litre" → 500 ml (fix 2):** the line was skipped. It is validated offline and in the real-LLM rehearsal.
+- **Text-tested only:** S1-hi, S3-hi, S5-en and S6-te, through simulation (6/6, 6/6, 6/6, 6/6) and the real-LLM text rehearsal.
+
+**Live findings, not fixed (documented):**
+
+- STT misheard shop names on the identity question twice ("Suraj Green Store", "Set Wet").
+- STT produced a brand from apparent noise or keyterm bias once ("Nihar Naturals Set Wet"), Phase 0 L8. The agent asked which pack, and "ఏమీ వద్దు" ended it.
+- Production fix: per-call keyterms with the shop name, and accept "yes, speaking".
+
+**Latency, all live calls (31 turns; 30 reached audio):**
+
+| Stage | p50 | p95 |
+|---|---|---|
+| **Speech end → first meaningful audio** | **1,130 ms** | **2,765 ms** |
+| STT final | 356 ms | 418 ms |
+| Turn released | 360 ms | 1,402 ms |
+| Agent | 522 ms | 838 ms |
+| LLM | 501 ms | 816 ms |
+| TTS first audio | 242 ms | 1,342 ms |
+
+- The p95 is **over the 2.5 s target** on this small sample.
+- Causes: Smart Turn's 1.2 s silence fallback on short replies, and occasional slow TTS first audio.
+- Tool turns: p50 1.64 s. No-tool turns: p50 0.97 s.
+- No language rewrites were needed.
+
 ## Call 1: A0-hi (2026-12-09 17:37, R022, session `74dd092f`)
 
 **What happened:** the call did not follow the A0 script. It became a free-form conversation:
@@ -123,3 +176,17 @@ R1 was rehearsed first with the real LLM, in text, for ₹0.29. It passed: "2 �
 - **Latency (n = 5):** p50 **1,060 ms**, p95 **2,231 ms**.
 - **Cost:** **₹4.21** (STT ₹0.59 for 71.5 s, TTS ₹2.70 for 900 characters, LLM ₹0.28).
 - **Recording:** `recordings/S2-en-f33e1779-503e-40b8-b2c3-8ab4820c73d1.wav`.
+
+## Call 5: S4-te (2026-12-09 23:03, R033, session `da12cd4d`): quantity change in Telugu passed
+
+**Live result: ORDER_PLACED, ₹1,368: Jasmine 200 ml × 8, Aloe Vera 200 ml × 6.**
+
+- Every scenario check passed.
+- Identity: STT heard "అవును, Set Wet". The agent asked again rather than assume, then confirmed on "అవును, అవును".
+- The quantity change "Jasmine 8 pieces" set P004 to 8.
+- A spurious "Nihar Naturals Set Wet" turn was handled with a pack question, then "ఏమీ వద్దు".
+- The read-back played in full, then "Place చేయండి" placed the order. Telugu throughout; 0 replies in the wrong language.
+- Barge-in not exercised (the tester spoke after the read-back).
+- **Latency (n = 10):** p50 1,614 ms, p95 3,852 ms (TTS first audio p95 2,038 ms on this call).
+- **Cost:** **₹6.06** (138 s, 1,204 characters).
+- **Recording:** `recordings/S4-te-da12cd4d-ddfe-44ff-865e-db9d3ef75e9a.wav`.

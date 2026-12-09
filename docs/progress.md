@@ -206,7 +206,8 @@ Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](ev
     - The README is rewritten for submission.
   - **Live voice:** reduced to A0, then S2-en, S4-te and S3-hi as the gate permits, with ₹12 kept for the demo.
     - Call 1 (A0) ran 2026-12-09: unscripted, it ended DROPPED at the character limit with no order. It cost ₹6.23, with latency p50 1.15 s and p95 2.31 s. It found a business-critical bug, now fixed (`_answers_offer`).
-    - R1 (A0 plus the fix) is next. S1-hi, S5-en and S6-te are text-tested only. See [eval/voice-live/results.md](eval/voice-live/results.md).
+    - **Live validation complete:** R1 ORDER_PLACED (fix 1 validated live); S2-en passed after an STT identity miss; S4-te passed in Telugu. ₹21.40 spent, 3 demo calls admissible.
+    - Barge-in: offline only. S1, S3, S5, S6: text-tested. See [eval/voice-live/results.md](eval/voice-live/results.md).
 
 
 - **Phase 6: voice** (2026-12-09):

@@ -421,7 +421,10 @@ Each record states the context, the alternatives considered, the decision, why, 
   - *Barge-in, controlled:* a barge-in on the read-back blocked the order (READBACK_REQUIRED). The order was placed only on the yes that followed the read-back heard in full.
   - *Recorded transcripts:* the 13 Phase 5 real-LLM calls of the six surprise scenarios were replayed through text and voice, and were identical.
   - *Early yes:* a yes said while the read-back was still being prepared cannot confirm it, because its turn is queued before the playback report.
-  - *Pending (paid, awaiting approval):* per-stage latency, end of speech to first meaningful audio p50 and p95, and the live test of the six surprise scenarios.
+  - *Live (2026-12-09, 5 paid calls; `docs/eval/voice-live/results.md`):*
+    - Orders were placed end to end in Hindi, English and Telugu, each on a yes after a read-back that played in full.
+    - Speech end → first meaningful audio over 31 turns: p50 1.13 s, p95 2.77 s.
+    - The barge-in on the read-back was not exercised live; it is proven offline.
 
 ## ADR-019: A minimal dashboard: FastAPI and one static page, no React
 
