@@ -1,0 +1,8 @@
+# Sarvam LLM prices, in rupees per 1M tokens, used to estimate the cost of evaluation runs.
+# Sarvam's published figures disagreed when checked (2026-12-08), so every run reports all three
+# and enforces its budget with the most expensive ("guard"). The account dashboard is authoritative.
+guard: highest
+tables:
+  docs_table:   {input: 4,  cached_input: 2.5,  output: 16, source: "https://docs.sarvam.ai/api/getting-started/pricing"}
+  docs_intro:   {input: 10, cached_input: 0.25, output: 25, source: "https://docs.sarvam.ai/api/pricing (introductory, to end-2026)"}
+  highest:      {input: 15, cached_input: 5,    output: 60, source: "Activepieces pricing summary, 2026-11-09"}

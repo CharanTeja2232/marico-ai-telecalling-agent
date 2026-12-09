@@ -11,6 +11,10 @@ from salesagent.agent import templates
 from salesagent.agent.state import CallState
 from salesagent.domain.cart import Quote
 
+# Bump on any change to the rules text or the prompt's structure. Evaluation runs record it,
+# alongside a hash of this file, so results can be tied to the exact prompt.
+PROMPT_VERSION = "4.1"  # Phase 4 + review fixes (2026-12-08)
+
 RULES = """You are an AI voice assistant calling a kirana retailer on behalf of their Marico distributor \
 to take a replenishment order.
 Rules:
