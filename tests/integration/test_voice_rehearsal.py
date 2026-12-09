@@ -208,7 +208,9 @@ def test_when_the_agent_asks_before_reading_back_the_optional_confirmation_compl
              call(item("P005", 6, "piece", "Parachute Advansed Aloe Vera 200 ml 6 పీసులు")), say("సరే. ఇంకా ఏమైనా?"),
              call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), say("ఆర్డర్ ఒకసారి చదివి వినిపించమంటారా?"),
              RB, confirm(3)]
-    live = BY_CALL["S4-te"]
+    import dataclasses
+    s4 = BY_CALL["S4-te"]  # its 4-line form, before the barge-in line was added for the live run
+    live = dataclasses.replace(s4, lines=[s4.lines[i] for i in (0, 1, 2, 4)], cue={2: s4.cue[2]}, voice={})
     card = text_rehearse(live, factory, MeteredClient(ScriptedLLM(*steps)), rules, Judge())
     assert card["passed"], render(card)
     assert card["stt"][-1]["optional"] and card["stt"][-1]["heard"] == live.confirm_line[0]

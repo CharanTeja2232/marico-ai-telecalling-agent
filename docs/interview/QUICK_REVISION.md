@@ -2,7 +2,15 @@
 
 The night-before sheet. Every number names its source; the full reasoning is in [CORE_STUDY_GUIDE.md](CORE_STUDY_GUIDE.md) (§ numbers below).
 
-**Snapshot:** commit `eadd835` (2026-12-09). Live voice validation is **in progress** in the main session. The first live A0 call was scored *not passed* (outcome DROPPED) and is under investigation. Quote no live voice result unless it's in `docs/eval/voice-live/` and `docs/progress.md`.
+**Snapshot:** commit `573f9ba` (2026-12-09). **Live voice validation is complete:**
+
+- 5 paid calls;
+- 3 orders placed live, one each in Hindi, English and Telugu;
+- ₹21.40 in total;
+- H1–H12 held on every call;
+- 2 bugs found by the first call, both fixed.
+
+Not validated live: the read-back barge-in, the "half litre" fix, and S1, S3, S5 and S6. Source: `docs/eval/voice-live/results.md`.
 
 ## 1. The 60-second pitch
 
@@ -12,7 +20,7 @@ The night-before sheet. Every number names its source; the full reasoning is in 
 >
 > I evaluated it with an LLM-played retailer and checked the *database*, not the agent's words. Valid-call pass rate went from 44% to 96.3%, hard violations from 20 to 0, and a fresh holdout scored 13/14.
 >
-> Voice runs through a Pipecat bridge into the same core. It's tested offline, and live validation is under way."
+> Voice runs through a Pipecat bridge into the same core. In five live calls it placed orders in Hindi, English and Telugu with every hard invariant holding, and the first call found two bugs that simulation hadn't."
 
 ## 2. The architecture in one picture
 
@@ -70,6 +78,9 @@ Five layers (book ch. 1):
 | 496 | Automated tests | `README.md` |
 | ₹10.53 | Worst case for one live voice call, used by the spend gate | `docs/eval/voice-live/matrix.md` §3 |
 | ₹40 cap, ₹12 reserve | Paid voice budget; validation may only reach ₹28 | `config/voice_budget.yaml` |
+| 5 calls, ₹21.40 | Live validation spend, rehearsals included; the gate still admits 3 demo calls | `docs/eval/voice-live/results.md` |
+| ₹1,640 / ₹1,560 / ₹1,368 | Live orders: R1-hi, S2-en (out-of-stock substitute), S4-te (quantity change) | Same |
+| 1,130 ms / 2,765 ms | Live latency, speech end → first meaningful audio, p50 / p95 over 31 turns. p95 is over the 2.5 s target | Same |
 | 7 + 13 | Text/voice parity: 7 scripts and 13 replayed real-LLM calls identical | ADR-018, `replay-notes.md` |
 
 ## 5. The failure-analysis story
@@ -93,7 +104,10 @@ Five layers (book ch. 1):
    - **Evaluator v2:** every hard check deterministic; LLM audits only advisory.
 4. **Holdout found A14** (a complaint plus a person request in one turn), which led to the **request ledger (ADR-017)**.
 5. **Final:** 157/163 = **96.3%**, **0** hard violations; fresh holdout **13/14**.
-6. **Residuals:**
+6. **Live voice found what simulation missed** (guide §6.6, commits `b0fa33f` and `808605b`):
+   - **Fix 1:** "2 piece चाहिए", answering a one-product offer, was refused because it had no yes-word and no product name. The LLM then falsely said it had noted the item. Now a quantity answering a single-product offer counts as asking for it. Validated live in R1.
+   - **Fix 2:** "half liter" failed in two layers. The LLM didn't know it meant the 500 ml pack, and the parser couldn't read fractions or compare litres with ml. Both were fixed (prompt 5.3, sizes compared in ml). Offline only.
+7. **Residuals:**
    - 4 pushy-pitching calls (fixed after the exit, not re-measured);
    - 2 failed rewrites (rewrite p95 2.26 s);
    - a small Telugu sample;
@@ -105,7 +119,7 @@ Five layers (book ch. 1):
 2. **One job queue, one worker:** turns, playback reports and the hang-up run in arrival order, so there are never two turns at once and no **early yes**. A "haan" said before the read-back played is processed before its playback report.
 3. A read-back counts only when its audio **finished uninterrupted**. A barge-in marks it cut, so `confirm_order` returns `READBACK_REQUIRED` and the backend reads it again.
 4. Echo (≥ 60% overlap with the bot's words), duplicates and noise are dropped, and the cut speech is resumed once. The opening and the closing can't be interrupted.
-5. Latency is measured from the real end of speech to the **first meaningful audio**, with fillers excluded (ADR-012). Bridge latency **isn't measured yet**.
+5. Latency is measured from the real end of speech to the **first meaningful audio**, with fillers excluded (ADR-012). Live: **p50 1.13 s, p95 2.77 s** (over the 2.5 s target), the tail coming from the 1.2 s turn fallback and TTS first audio. The read-back barge-in is proven offline only: no live tester interrupted it.
 
 ## 7. Scaling numbers (`docs/delivery/B-architecture-and-scaling.md`; per-call figures measured, the rest assumed)
 
@@ -130,7 +144,7 @@ Five layers (book ch. 1):
 11. **Two intents in one turn?** The request ledger: noticed by strict phrase pairs, shown in the prompt, enforced on every closing path, and logged by the backend if skipped.
 12. **Order commit?** One transaction: advisory lock on `session:version`, price re-check, order row as outbox, stock `FOR UPDATE` in SKU order, decrement. Tests: 4 threads → 1 order; last-11-units race → 1 winner.
 13. **Worker thread and queue?** The core blocks, so `asyncio.to_thread`; one queue orders turns and playback reports, preventing concurrent turns and the early yes.
-14. **Latency?** Meaningful-response latency per stage. Phase 0's tail was turn detection (3 s fallback, now 1.2 s), not the LLM. Next levers: fewer rounds and rewrites, then streaming the first vetted sentence.
+14. **Latency?** Meaningful-response latency per stage. Live: p50 1.13 s, p95 2.77 s, over target. As in Phase 0, the tail is turn detection (the 1.2 s fallback) plus TTS first audio, not the LLM. Next levers: semantic turn detection, the TTS tail, then streaming the first vetted sentence.
 15. **5 lakh a day?** Little's law on the 17–19 window gives ~3,100 lines (design 4,000); about ₹4.5 per connected call; provider limits bind first. The core is unchanged; add telephony, a dialer queue, autoscaled workers, a model gateway, regional Postgres and evaluation in CI.
 
 ## 9. Common traps
@@ -146,8 +160,9 @@ Five layers (book ch. 1):
 **Specific to this project:**
 
 - Calling the 96.3% a real-world success rate. It measures logic against simulated personas (`docs/delivery/D-business-impact.md`).
-- Quoting Phase 0's 1.14 s as the bridge's latency. That was a different architecture; the bridge isn't measured live.
-- Saying voice is validated live. It's in progress.
+- Quoting Phase 0's 1.14 s as the bridge's latency. The bridge's own live figures are p50 1.13 s and p95 2.77 s, over target.
+- Saying the read-back barge-in or the "half litre" fix was tested live. Both are offline only, and S1, S3, S5 and S6 are text-tested only.
+- Hiding the live misses. Say them: STT misheard shop names, and the agent failed safe.
 - Calling the brief "RAG". It's precomputed, structured data, re-checked live.
 - Saying "we fixed hallucination". We made specific failures impossible and measured the rest.
 - Dividing 5 lakh by 24 hours. The calling window sets the peak.

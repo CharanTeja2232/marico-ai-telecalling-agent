@@ -6,11 +6,11 @@ Companions: this guide as a PDF (`CORE_STUDY_GUIDE.pdf`), the night-before sheet
 
 This guide teaches you the project you helped design, and the AI-agent ideas behind it, so you can defend it in Applied AI, ML Engineer and Applied Scientist interviews. Each concept is taught through this repository's code and its measured results. It doesn't summarise the book or dump the architecture.
 
-**Snapshot:** repository at commit `eadd835` (2026-12-09).
+**Snapshot:** repository at commit `573f9ba` (2026-12-09).
 
 - Phases 0–5 are complete.
 - Phase 7's minimal dashboard (ADR-019) and Phase 8's delivery documents (`docs/delivery/`) are done.
-- Phase 6 (voice) is built and tested offline; its paid live calls are in progress in another session.
+- **Phase 6 (voice) live validation is complete:** 5 paid calls, 3 orders placed live in Hindi, English and Telugu, ₹21.40 in total, H1–H12 held on every call. The first call found two bugs, which were fixed (prompt now 5.3). See §7 and §6.6, and `docs/eval/voice-live/results.md`.
 
 **How to read the labels.** Every capability carries one of four labels:
 
@@ -288,10 +288,10 @@ ADR-016 states the principle: *a rule in a prompt can make a failure less likely
 
 | Layer | Here | Status |
 |---|---|---|
-| 1. Model | `sarvam-105b-conversations` for the agent and the confirmation judge; Saaras v4 STT; Bulbul v3 TTS | Implemented and tested (text); voice not yet validated live |
+| 1. Model | `sarvam-105b-conversations` for the agent and the confirmation judge; Saaras v4 STT; Bulbul v3 TTS | Implemented and tested; validated live in 5 voice calls |
 | 2. Wrapping | Ten typed tools; a precomputed brief instead of retrieval; `CallState` as memory | Implemented and tested |
 | 3. Evals and guardrails | **Load-bearing for correctness.** Stage gating, evidence checks in tools, confirmation checks, output guards, request ledger, outcome checks; offline: the scenario harness with H1–H12 | Implemented and tested |
-| 4. Production and ops | **Load-bearing for voice:** turn-taking, barge-in, latency. Plus transactions, idempotency, the outbox, the spend meter | Backend implemented and tested; voice implemented, not yet validated live |
+| 4. Production and ops | **Load-bearing for voice:** turn-taking, barge-in, latency. Plus transactions, idempotency, the outbox, the spend meter | Backend implemented and tested; voice validated live, with p95 latency over target (§7.6) |
 | 5. Optimisation | No model routing, no streaming, no multi-agent yet. The bridge deliberately trades streaming for one source of truth (ADR-018) | Proposed (§7, §8) |
 
 In an interview, name the load-bearing layer early, as ch. 14 advises: *"For this agent the weight is in Layer 3. The model converses; deterministic gates own every consequential outcome, and the evaluator checks them against the database. In voice, Layer 4 latency joins it."*
@@ -312,7 +312,7 @@ In an interview, name the load-bearing layer early, as ch. 14 advises: *"For thi
 flowchart TB
     subgraph During["During the call"]
         direction LR
-        R((Retailer)) <-->|"audio, WebRTC"| VP["Pipecat: VAD, Smart Turn, Saaras STT, Bulbul TTS (built, live runs pending)"]
+        R((Retailer)) <-->|"audio, WebRTC"| VP["Pipecat: VAD, Smart Turn, Saaras STT, Bulbul TTS (built, validated live)"]
         VP -->|"final transcript + language"| BR["Voice bridge: one job queue, playback tracking, echo and duplicate guards"]
         BR -->|"Say list"| VP
         BR <-->|"handle one turn"| CORE["Agent core: Conversation loop, prompts, stage machine, 10 tools, guards, request ledger, confirmation, language policy"]
@@ -367,7 +367,7 @@ flowchart TD
 
 ### 3.2 Trace: a Hindi order, end to end
 
-The call is the live test matrix's bring-up script, A0-hi (`docs/eval/voice-live/matrix.md`). The retailer is R022 National Stores, Lucknow, served by distributor D003. The order is 5 × Parachute Coconut Oil 500 ml (P001) at the billing price of ₹176, so ₹880. The trace below takes the clean path; A0's barge-in on the read-back comes back in §7.
+The call is the live test matrix's bring-up script, A0-hi (`docs/eval/voice-live/matrix.md`). The retailer is R022 National Stores, Lucknow, served by distributor D003. The order is 5 × Parachute Coconut Oil 500 ml (P001) at the billing price of ₹176, so ₹880. The trace below takes the scripted, clean path. The live A0 call went off-script and found two bugs (§6.6); A0's scripted barge-in on the read-back comes back in §7.
 
 ```mermaid
 sequenceDiagram
@@ -787,20 +787,71 @@ The first holdout (HO1–HO8) scored 31/34 and found **A14**: a complaint and a 
 - **Telugu sample size:** 15/17 on 17 calls is the least certain rate.
 - **The simulator is an LLM:** it strays. The post-fix full run excluded 9 simulator failures and the final suite 2, each after reading the transcript.
 - **Patterns can miss phrasings:** the guard and H11/H12 are pattern lists. Templates are the primary control, and an advisory review is the second layer.
-- **Phase 5 is text only:** echo, mis-transcription and barge-in belong to §7.
+- **Phase 5 is text only:** echo, mis-transcription and barge-in belong to §7, and two of its blind spots showed up in the first live call (§6.6).
 - **Reliability metric (Proposed):** the book reports **pass^k**, success on all k tries (ch. 2 and ch. 12, citing tau2-bench: a single-try pass rate hides how often an agent fails across repeats). Phase 5 ran 3 runs per scenario and language, so pass^3 per scenario could be computed from the saved runs, but it isn't reported yet.
 - **Counting:** reconcile your counts. False order claims went 14 → 15 → 17 as the detector improved, and the report explains each step (`improvement-cycle.md` §5).
+
+### 6.6 What the first live call found that simulation missed
+
+**Status:** both fixes implemented and tested. Fix 1 is validated live; fix 2 offline and in the real-LLM rehearsal only. Sources: `docs/eval/voice-live/results.md` (Calls 1 and 2), commits `b0fa33f` and `808605b`.
+
+The first live call, A0-hi, went off-script. A real person answered the way people do, and two things broke that 165 simulated calls hadn't surfaced. No order was placed and no hard invariant broke; the call ended at its spend limit.
+
+**Bug 1: "2 piece चाहिए" wasn't accepted as an order.**
+
+- **What happened:** the agent pitched "Saffola Gold 5 litre … क्या अभी उसके 6 पीस चाहिए?" ("shall I send 6 pieces?"). The retailer said "2 piece चाहिए" ("I need 2 pieces").
+- **Why it was refused:** the consent check (`_require_retailer_asked`, §4.4) accepted a new product only if the retailer named it, or said a yes-word to the agent's suggestion. This reply has neither: no "yes", and no product name. So `set_cart_item` returned `ITEM_NOT_REQUESTED`, twice.
+- **What made it business-critical:** the LLM then told the retailer it had noted the 2 pieces, which was false. The read-back would have shown the item missing, but this is the main path from pitch to order.
+- **Fix 1** (`b0fa33f`, `ToolExecutor._answers_offer`): a reply counts as asking for the product if it has a quantity, has no "no", names no other product, and answers a question that offered exactly one product in at most one pack.
+  - The Phase 4 protection stays: "Parachute 500 ml के 2 पीस भी" ("2 pieces of Parachute 500 ml too") still doesn't add the Oats the agent had offered.
+  - 6 regression tests come from the live exchange.
+  - In R1, "2 piece चाहिए" added Saffola Gold 5 L × 2, and the order was placed (₹1,640).
+
+**Bug 2: "half liter" wasn't understood as 500 ml. Two layers failed on the same words.**
+
+- **The LLM layer.** The prompt said "if the retailer hasn't named the exact pack, ask which". It never said a pack can be said another way, so the model asked "which pack?" again.
+- **The deterministic layer.** The pack parser (`catalog.pack_mentions`) backs the `PACK_NOT_STATED` check, which confirms the retailer named the pack.
+  - It only read "number + unit", like "500 ml". It couldn't read "half", "आधा", "అర", "1/2", "½" or ".5".
+  - It stored "1 litre" and "500 ml" in different units, so it couldn't compare litres with ml.
+  - It even misread "1/2 litre" as 2 litres.
+- **Fix 2** (`808605b`, prompt 5.3) changes both layers:
+  - the prompt gains one rule: a pack said another way is that pack ("half litre", "आधा लीटर", "అర లీటర్" or "0.5 L" is 500 ml);
+  - the parser converts every size to ml or g, so 0.5 L, half a litre and 500 ml are all (500, ml), and it reads fraction words in Hindi, English and Telugu.
+
+  17 parser and agent tests cover it. The commit records one known gap: the quantity parser still reads ".5" as 5. It passed in R1's real-LLM text rehearsal (₹0.29), but the live line was skipped, so it isn't validated live.
+
+**How to tell this in an interview:**
+
+- **Fix 1** is the A9 lesson again (§6.2): a safety rule written against one failure (adding items nobody asked for) was too strict for another natural phrasing. Measure both directions.
+- **Fix 2** shows why the hybrid needs the same domain knowledge in both places. Fixing only the prompt would leave the parser refusing the pack. Fixing only the parser would leave the model asking again.
+- **Both** show why live testing matters even after a 96.3% simulation: an LLM-played retailer speaks the way the persona prompt expects, and a person doesn't.
 
 ---
 
 ## 7. The voice pipeline and interruption handling
 
-**Status: Implemented, not yet validated live.** The bridge, the pipeline, playback tracking, the echo and duplicate guards, the latency rows, the spend meter and text/voice parity are built and tested offline, with real Pipecat frames and a fake TTS and output that play silence in real time (`docs/phase6-plan.md`). The paid live calls are **in progress in the main session and not done yet**. On 2026-12-09 the plan was cut to keep ₹12 for the final demo:
+**Status: Implemented and validated live**, except the barge-in on the read-back, which is proven offline only.
 
-- **Live:** A0-hi, then S2-en, S4-te and S3-hi.
-- **Text-tested only** (rehearsal and simulation): S1-hi, S5-en and S6-te.
+- **Offline:** the bridge, the pipeline, playback tracking, the echo and duplicate guards, the latency rows, the spend meter and text/voice parity were built and tested with real Pipecat frames, and a fake TTS and output that play silence in real time (`docs/phase6-plan.md`).
+- **Live:** paid validation finished on 2026-12-09. Source: `docs/eval/voice-live/results.md` ("Summary", then one section per call):
 
-Results will land in `docs/eval/voice-live/` (`results.jsonl`, `ledger.jsonl`, the per-call scorecards; `matrix.md` §0). As this guide was finished, the first live A0 call had been scored in `results.jsonl` as **not passed** (outcome DROPPED), and the main session was investigating it with uncommitted changes. Read the analysis there and in `docs/progress.md`; this guide draws no conclusion from it.
+| Call | Live result | ₹ |
+|---|---|---|
+| A0-hi, bring-up | Went unscripted. Ended DROPPED at the 1,200-character limit with no order. Found **two bugs, both fixed** (§6.6) | 6.23 |
+| R1-hi, regression | **ORDER_PLACED ₹1,640.** Fix 1 validated live | 2.50 |
+| S2-en, attempt 1 | STT heard the shop name as another shop ("Suraj Green Store"), so the agent ended WRONG_PARTY with nothing disclosed: the correct behaviour on what it heard | 0.72 |
+| S2-en, attempt 2 | **PASS, ORDER_PLACED ₹1,560.** Out of stock, substitute accepted, switched to English on request | 4.21 |
+| S4-te | **PASS, ORDER_PLACED ₹1,368.** A quantity change in Telugu | 6.06 |
+
+- **Spend:** 5 paid calls, **₹21.40 in total** including the real-LLM text rehearsals, within the ₹28 validation limit. The gate still admits **3 demo calls**, and the ₹5 buffer is untouched.
+- **Safety:** H1–H12 held on **every** live call. Every order was placed on a yes after a read-back that played in full.
+- **Not validated live:**
+  - the **barge-in on the read-back**: the tester always spoke after it finished, so it is proven offline and in the rehearsals only;
+  - **fix 2** ("half litre" = 500 ml): offline and in the real-LLM rehearsal only;
+  - **S1-hi, S3-hi, S5-en and S6-te:** text-tested only (simulation 6/6 each, plus the real-LLM rehearsal).
+- **A production risk found:** STT misheard the shop name on the identity question twice, and once produced a brand from apparent noise ("Nihar Naturals Set Wet", Phase 0's L8).
+  - In S4-te the agent re-asked instead of ending, and handled the spurious brand with a pack question.
+  - The proposed fix (`results.md`): per-call STT keyterms with the shop name, and accepting "yes, speaking".
 
 ### 7.1 Pipeline, not speech-to-speech; and the bridge (ADR-018)
 
@@ -908,15 +959,29 @@ Every answered turn records a `latency` event with:
 - p95 3.9 s, caused entirely by Smart Turn's 3 s silence fallback on short Hindi and Telugu replies; the fallback is now 1.2 s;
 - TTS first audio 0.42–0.60 s.
 
-**Bridge latency hasn't been measured yet.**
+**Measured live on the bridge** (31 turns over all live calls, 30 of which reached audio; `docs/eval/voice-live/results.md`, Summary):
 
-**A budget to reason with (estimate, not measured):**
+| Stage | p50 | p95 |
+|---|---|---|
+| **Speech end → first meaningful audio** | **1,130 ms** | **2,765 ms** |
+| STT final transcript | 356 ms | 418 ms |
+| Turn released | 360 ms | 1,402 ms |
+| Agent (LLM rounds, tools, guards) | 522 ms | 838 ms |
+| LLM only | 501 ms | 816 ms |
+| TTS first audio | 242 ms | 1,342 ms |
 
-- turn decided at p50 0.39 s (worst case now about 1.4 s instead of 3.2 s);
-- 1–3 LLM rounds at p50 0.23 s and p95 0.5 s each (ADR-018), plus a rewrite when needed (median 181 ms, p95 2.26 s);
-- TTS first audio 0.42–0.60 s.
+**Reading it:**
 
-The p50 should sit near the build plan's targets (≤ 1.5 s without a tool, ≤ 2.5 s with one). The p95 is at risk when a tool turn also needs a rewrite. That's why the filler is deferred until measured, and why streaming the first sentence is the documented fallback (`docs/phase6-plan.md` §2).
+- **p50 is within target.** Tool turns p50 1.64 s and no-tool turns 0.97 s, against the build plan's ≤ 2.5 s and ≤ 1.5 s.
+- **p95 of 2.77 s is over the 2.5 s target,** on a small sample (with about 30 turns, p95 is roughly the second-slowest turn).
+- **The cause:** Smart Turn's 1.2 s silence fallback on short replies (turn released p95 1,402 ms), and occasional slow TTS first audio (p95 1,342 ms). Not the LLM.
+- **No language rewrites were needed** on these calls.
+
+Before the calls, this guide estimated a p50 near target and a p95 at risk; both held. **The next levers (Proposed):**
+
+- semantic turn detection, or a lower fallback for short replies;
+- the TTS first-audio tail;
+- streaming the first vetted sentence of no-tool turns (`docs/phase6-plan.md` §2).
 
 ### 7.7 The spend meter and gate
 
@@ -941,9 +1006,11 @@ How it's enforced:
 | Claim | Evidence | Label |
 |---|---|---|
 | Voice says and does exactly what text mode does | 7 scripts identical in words, tools and database; 13 recorded Phase 5 real-LLM calls replayed identically (`replay-notes.md` explains two drifts caused by the replay tool, not by voice) | Implemented and tested (offline) |
-| A barge-in on the read-back blocks the order until it is heard in full | A0 rehearsal: reports `interrupted` then `completed`; one `READBACK_REQUIRED` | Implemented and tested (offline) |
-| Latency, turn-stop tuning, echo with speakers, STT language lock (L4), keyterms (L8) | Need paid live calls | Not yet measured |
-| The surprise scenarios by voice | Live: A0, S2-en, S4-te, S3-hi (in progress). S1, S5, S6: text-tested only | Not yet validated live |
+| A barge-in on the read-back blocks the order until it is heard in full | A0 rehearsal: reports `interrupted` then `completed`; one `READBACK_REQUIRED`. Not exercised live: the tester always spoke after the read-back | Implemented and tested (offline); not validated live |
+| Orders by voice, end to end | R1-hi ₹1,640, S2-en ₹1,560, S4-te ₹1,368, each on a yes after a read-back heard in full; H1–H12 held on all 5 calls | Validated live |
+| Latency | p50 1,130 ms, p95 2,765 ms over 31 live turns; p95 over the 2.5 s target | Measured live; p95 target missed |
+| Echo with speakers, an STT language-lock A/B (L4), a keyterm A/B (L8) | Calls used headphones; no A/B was run. A spurious brand from noise or keyterm bias was seen once | Not measured |
+| The surprise scenarios by voice | Live: out of stock (S2-en) and quantity change (S4-te) passed. S1, S3, S5, S6: text-tested only | Partly validated live |
 
 ---
 
@@ -970,7 +1037,7 @@ This is ch. 14's "name where it breaks first, then scale that, cheapest lever fi
 | Prompt / output tokens | 19,532 (91% served from cache) / 245 |
 | Agent and judge LLM cost | ₹0.13 at the highest published price; ₹0.03 at the current docs price |
 | Characters spoken (TTS) | 568 mean, 798 p90 |
-| Connected call length | 2.0 min (**assumed**; the live calls will measure it) |
+| Connected call length | 2.0 min (**assumed** in B). The four live calls that got past identity lasted 53–138 s (`results.md`): a small, partly scripted sample |
 
 ### 8.2 Peak concurrency with Little's law
 
@@ -1055,7 +1122,7 @@ What changes (`B` §4, all **Proposed**):
 
 Answer out loud before you read the model answer. Each answer cites the evidence you would quote; the numbers are from the files named in earlier sections.
 
-For a design question (Q30), use ch. 14's sequence:
+For a design question (Q31), use ch. 14's sequence:
 
 1. Restate the problem.
 2. Ask the questions that change the design, and state your data assumptions.
@@ -1067,7 +1134,7 @@ For a design question (Q30), use ch. 14's sequence:
 ### A. The project
 
 **Q1. Walk me through your project.**
-**A.** "It's a phone agent for Marico's General Trade retailers. It calls a kirana owner in Hindi, English or Telugu, suggests what's due from their purchase history, checks the distributor's live stock and billing price, reads the order back word for word, and places it only on an explicit yes. It also handles callbacks, complaints, requests for a person and do-not-call. The design is one tool-calling LLM inside a deterministic stage machine, and the backend says every consequential outcome from templates. I evaluated it with an LLM-played retailer, checked against the database. It went from 44% to 96.3% of valid calls and from 20 hard violations to 0, and a fresh holdout scored 13/14. Voice runs through a Pipecat bridge, tested offline, with live validation under way."
+**A.** "It's a phone agent for Marico's General Trade retailers. It calls a kirana owner in Hindi, English or Telugu, suggests what's due from their purchase history, checks the distributor's live stock and billing price, reads the order back word for word, and places it only on an explicit yes. It also handles callbacks, complaints, requests for a person and do-not-call. The design is one tool-calling LLM inside a deterministic stage machine, and the backend says every consequential outcome from templates. I evaluated it with an LLM-played retailer, checked against the database. It went from 44% to 96.3% of valid calls and from 20 hard violations to 0, and a fresh holdout scored 13/14. Voice runs through a Pipecat bridge into the same core. In five live calls it placed orders in Hindi, English and Telugu with every hard invariant holding, and the first call found two bugs that simulation hadn't."
 *Follow-ups:* how you scoped it (§2.1); what you'd do differently (pass^k reporting, a red-team suite). *Pitfall:* leading with the stack instead of the problem and the result.
 
 **Q2. What was the hardest problem?**
@@ -1186,7 +1253,15 @@ Choose the locking by the critical section: stock is pessimistic (real contentio
 
 The lesson: strict rules fail too, so measure both directions.
 
-**Q25. What are the residual risks?**
+**Q25. What did live testing find that simulation missed?**
+**A.** The first live call went off-script and found two bugs in 11 turns (§6.6).
+
+1. "2 piece चाहिए" ("I need 2 pieces"), answering the agent's single-product offer, was refused because it had no yes-word and no product name. The LLM then falsely said it had noted the item. Fix 1 accepts a quantity that answers a one-product offer; it was validated live (R1, ₹1,640).
+2. "Half liter" failed in two layers: the LLM didn't know it named the 500 ml pack, and the parser couldn't read fractions or compare litres with ml. Fix 2 changed both (prompt 5.3, parser in ml); it is validated offline only.
+
+Also found: STT misheard shop names at identity. The agent failed safe (WRONG_PARTY, nothing disclosed) or re-asked. *Pitfall:* claiming simulation made live testing unnecessary.
+
+**Q26. What are the residual risks?**
 **A.**
 - Pitching: the cross-sentence fix isn't re-measured in a full suite.
 - 2 failed rewrites, and a rewrite p95 of 2.26 s.
@@ -1194,28 +1269,30 @@ The lesson: strict rules fail too, so measure both directions.
 - Pattern lists can miss phrasings.
 - A simulated, not real, retailer.
 - No pass^k reporting yet.
-- Voice latency, echo with speakers and STT language behaviour not yet measured live.
+- Live voice p95 latency of 2.77 s, over the 2.5 s target.
+- STT misheard shop names on the identity question.
+- The read-back barge-in and echo with speakers are not tested live.
 
 ### G. Voice
 
-**Q26. Why an STT → LLM → TTS pipeline, not speech-to-speech?**
+**Q27. Why an STT → LLM → TTS pipeline, not speech-to-speech?**
 **A.** We need the seams. The read-back must be exact text, confirmation is judged on the transcript, and templates and guards work on text, which also gives an audit trail. Speech-to-speech is faster but removes the place to gate; the book's Intercom example chose the pipeline for control and observability.
 
-**Q27. How do you handle barge-in, and why does it matter for orders?**
-**A.** VAD hears the retailer over the bot, and Pipecat sends an `InterruptionFrame`. The bridge marks every unplayed `Say` as cut; a cut read-back is reported `interrupted`, so `confirm_order` refuses it and the backend reads the order back again. A read-back counts only when its audio finished uninterrupted. The opening and closing can't be interrupted. The A0 rehearsal shows exactly this.
+**Q28. How do you handle barge-in, and why does it matter for orders?**
+**A.** VAD hears the retailer over the bot, and Pipecat sends an `InterruptionFrame`. The bridge marks every unplayed `Say` as cut; a cut read-back is reported `interrupted`, so `confirm_order` refuses it and the backend reads the order back again. A read-back counts only when its audio finished uninterrupted. The opening and closing can't be interrupted. This is proven offline and in the rehearsals, but not live: the tester always spoke after the read-back.
 
-**Q28. Why a worker thread, and what race does the job queue prevent?**
+**Q29. Why a worker thread, and what race does the job queue prevent?**
 **A.** Pipecat runs on one asyncio loop, and `Conversation.handle` blocks on HTTP and the database, so it runs in `asyncio.to_thread`. One queue and one worker serialise turns, playback reports and the hang-up in arrival order. That prevents two turns at once (queued turns are merged) and the *early yes*: a "haan" spoken before the read-back played is processed before its playback report, so the read-back still counts as unheard.
 
-**Q29. How do you measure and reduce voice latency?**
-**A.** Measure from the real end of speech to the first audio of *meaningful* content; a filler would hide a slow answer (ADR-012). Record every stage. Phase 0's p95 of 3.9 s came from turn detection's 3 s fallback, not the LLM. The levers, in order: turn-stop tuning (now 1.2 s) or semantic turn detection; fewer LLM rounds and rewrites; streaming the first vetted sentence; a smaller model for simple turns; a filler only if p95 still misses. The bridge's live latency isn't measured yet.
+**Q30. How do you measure and reduce voice latency?**
+**A.** Measure from the real end of speech to the first audio of *meaningful* content; a filler would hide a slow answer (ADR-012). Record every stage. Phase 0's p95 of 3.9 s came from turn detection's 3 s fallback, not the LLM. The levers, in order: turn-stop tuning (now 1.2 s) or semantic turn detection; fewer LLM rounds and rewrites; streaming the first vetted sentence; a smaller model for simple turns; a filler only if p95 still misses. Live on the bridge: p50 1.13 s, p95 2.77 s over 31 turns, over the 2.5 s target. The tail came from the 1.2 s turn fallback and the TTS first-audio tail, not the LLM.
 
 ### H. Scale and production
 
-**Q30. Design this for 5 lakh calls a day. What does it cost?**
+**Q31. Design this for 5 lakh calls a day. What does it cost?**
 **A.** Little's law on the peak window, not the day. 80% connected at 2 minutes, plus ring time, is about 9.4 lakh call-minutes; 40% falls in 17:00–19:00, which gives about 3,100 lines, so design for 4,000. At peak: about 250 LLM requests a second, 3,400 STT streams, about 850 database rows a second. Provider limits bind first. Cost is about ₹4.5 per connected call at list prices, about ₹19 lakh a day; TTS and telephony dominate and the LLM is the smallest line. Levers (STT only during speech, cached template audio, a cheaper TTS after an A/B, volume pricing) target ₹1.5–2. The core is unchanged; around it go telephony, a dialer queue, autoscaled voice workers, a model gateway, regional Postgres and continuous evaluation. *Pitfall:* dividing by 24 hours.
 
-**Q31. What would you need before calling real retailers?**
+**Q32. What would you need before calling real retailers?**
 **A.**
 - Consent and TRAI compliance: DND/DLT, calling hours, recording consent.
 - Telephony with warm transfer.
@@ -1224,7 +1301,7 @@ The lesson: strict rules fail too, so measure both directions.
 - A native speaker's review of every template and word list.
 - A 4-week pilot A/B against human telecallers, with zero hard-invariant events as an exit criterion (`docs/delivery/E-production-roadmap.md`).
 
-**Q32. What would you do differently?**
+**Q33. What would you do differently?**
 **A.** Make the evaluator deterministic and database-based from day one, rather than trusting an LLM audit first. Move consequential speech into templates before the first full run, not after it. Report pass^k next to the averages, and build a small red-team suite. Each would have found in hours what the baseline found in a day.
 
 ---
@@ -1250,10 +1327,10 @@ The aim is to explain any part of the system from memory and defend each decisio
 | 1.5 h | Read §6, then skim `docs/eval/2026-12-09-baseline.md` §3 and `2026-12-09-phase5-final.md` | You can tell the 44% → 96.3% story as five root-cause groups, plus the residuals, unprompted |
 | 1.5 h | Read §7, then `voice/bridge.py` (the module docstring, `_run_jobs`, `on_interruption`, `on_bot_stopped`) and the early-yes test (`tests/integration/test_voice_rehearsal.py:128`) | You can draw the early-yes timeline and say why one queue fixes it |
 | 1 h | Read §8 and `docs/delivery/B-architecture-and-scaling.md`. Redo the Little's-law arithmetic on paper | You can derive about 3,100 lines and about ₹4.5 a call without looking |
-| 2 h | §9: answer all 32 questions out loud, timing each answer at 60–90 s. Mark the ones you hesitated on and re-read their sections | No answer starts with "I think we…"; each cites a number or a file |
+| 2 h | §9: answer all 33 questions out loud, timing each answer at 60–90 s. Mark the ones you hesitated on and re-read their sections | No answer starts with "I think we…"; each cites a number or a file |
 | 30 min | Mock round: "Design an AI telecalling agent for 5 lakh retailers a day." Use ch. 14's timing: about 5 min scoping, the spine and the weight, about 15 min on Layer 3 and Layer 4, then evaluation and failure, then follow-ups | You reached evaluation and the failure story before the time ran out |
 
-**Before the interview:** check `docs/eval/voice-live/` for the live call results and `docs/progress.md` for the final status. Update your one-minute pitch (Q1) with the measured voice latency if it exists. Never quote a voice number that isn't in those files.
+**Before the interview:** re-read the "Summary" of `docs/eval/voice-live/results.md`, and §6.6 for the live-bug story (Q25). Know exactly what was and wasn't validated live: the read-back barge-in and fix 2 weren't. Never quote a voice number that isn't in that file.
 
 **Three sentences to have ready:**
 
@@ -1283,14 +1360,15 @@ The aim is to explain any part of the system from memory and defend each decisio
 - The chapter text was extracted with `pdftotext -layout` and read page by page, with each page boundary marked. The pages weren't viewed as images; the text is the same.
 - Ideas are paraphrased and tied to their chapter. Direct quotes are a few words, in quotation marks.
 
-**The repository,** at commit `eadd835` (2026-12-09):
+**The repository,** at commit `573f9ba` (2026-12-09):
 
 - **Documents:**
   - `README.md`, `CLAUDE.md`;
   - `docs/progress.md`, `build-plan.md`, `architecture.md`, `decisions.md` (ADR-001 to ADR-019), `phase6-plan.md`, `data-quality.md`;
   - `docs/spikes/phase0-report.md`;
   - `docs/eval/README.md` and the `2026-12-09-*` reports (baseline, improvement cycle, Phase 5 final, baseline-vs-final);
-  - `docs/eval/voice-live/` (`matrix.md`, `replay-notes.md`, `ledger.jsonl`, `text-rehearsal.jsonl`);
+  - `docs/eval/voice-live/` (`results.md` for every live result, `matrix.md`, `replay-notes.md`, `ledger.jsonl`, `text-rehearsal.jsonl`);
+  - the live-fix commits `b0fa33f` (fix 1, `_answers_offer`) and `808605b` (fix 2, half litre, prompt 5.3): their messages and diffs;
   - `docs/delivery/` B, D and E. C is pointed to, not summarised.
 - **Code:**
   - `src/salesagent/agent/` (all modules);
@@ -1305,5 +1383,5 @@ The aim is to explain any part of the system from memory and defend each decisio
 
 **Not verified here:**
 
-- The test suite wasn't run (the database was in use by the main session). The count of 496 comes from `README.md`.
-- Live voice results don't exist yet (§7).
+- The test suite wasn't run (the database was in use by the main session). The count of 496 comes from `README.md`. The two live fixes added regression tests (6 and 17, per their commit and `results.md`); whether the README count includes them isn't stated.
+- Live voice results are quoted from `results.md` as written. The call recordings and the database events weren't re-analysed here.

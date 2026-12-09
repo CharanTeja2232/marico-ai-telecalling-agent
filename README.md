@@ -22,7 +22,7 @@ Built for Marico's *AI-Powered General Trade Telecalling* build challenge. All d
 | Fresh holdout (unseen scenarios) | **13/14**, 0 hard violations | [phase5-final](docs/eval/2026-12-09-phase5-final.md) |
 | Text/voice parity | 7 scripted calls and 13 replayed real-LLM calls: identical words, tool calls and database results | [replay-notes](docs/eval/voice-live/replay-notes.md) |
 | Live voice validation, 5 paid calls under a hard ₹40 budget (₹21.40 spent) | Orders placed live in Hindi, English and Telugu; out-of-stock (S2) and quantity-change (S4) passed. Speech end → first audio p50 1.13 s, p95 2.77 s over 31 turns. Two bugs found and fixed. Barge-in proven offline, not live | [results](docs/eval/voice-live/results.md) |
-| Automated tests | 496 (`pytest`) | |
+| Automated tests | 542 passing (`pytest`, final run 2026-12-09) | |
 
 ## How it works
 

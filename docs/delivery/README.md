@@ -80,7 +80,7 @@ Each scenario's effect is visible on the dashboard: transcript, tool trace, cart
 
 | Criterion (weight) | Evidence |
 |---|---|
-| Working prototype and completeness (25%) | Abilities 1–12 above; 496 automated tests; the demo walkthrough |
+| Working prototype and completeness (25%) | Abilities 1–12 above; 542 automated tests; the demo walkthrough |
 | Conversation quality and naturalness (20%) | Multilingual LLM conversation; backend templates reviewed for tone. Results: language compliance (L checks) and pitching (P checks) in the Phase 5 final; live calls |
 | Business logic and personalisation (20%) | Deliverable C; briefs; the dashboard's day plan |
 | Technical architecture and integration (15%) | Deliverable B, ADRs, the transactional order and OMS outbox, the voice bridge |

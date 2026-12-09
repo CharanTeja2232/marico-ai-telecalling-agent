@@ -10,7 +10,7 @@
     <div class="card"><h3>Sells like a person</h3><ul><li>Confirms the shop before disclosing anything</li><li>"Your last Parachute order should have run out"</li><li>One cross-sell, at most two pitches, never re-offers after a no</li></ul></div>
     <div class="card"><h3>Understands the retailer</h3><ul><li>Code-mixed Hindi, English, Telugu; switches language</li><li>"आधा लीटर", "dozen", "10 boxes" (asks, never guesses)</li><li>Changes mid-order, complaints, "not today"</li></ul></div>
     <div class="card"><h3>Safe by construction</h3><ul><li>Prices, stock and outcomes come from the backend, never the LLM</li><li>Read-back must be <i>heard in full</i>; a barge-in voids it</li><li>Do-not-call honoured at once</li></ul></div>
-    <div class="card"><h3>Evidence</h3><p><span class="big">96.3%</span> of valid simulated calls passed, <b>0</b> hard-invariant violations<span class="tag meas">measured</span></p><p>Fresh holdout 13/14 · 500+ automated tests · live orders in Hindi, English, Telugu</p></div>
+    <div class="card"><h3>Evidence</h3><p><span class="big">96.3%</span> of valid simulated calls passed, <b>0</b> hard-invariant violations<span class="tag meas">measured</span></p><p>Fresh holdout 13/14 · 542 automated tests · live orders in Hindi, English, Telugu</p></div>
   </div>
   <div class="foot"><span>Synthetic data · prototype</span><span>1 / 5</span></div>
 </section>
@@ -50,7 +50,7 @@
     <tr><td>Turn detection</td><td>Silero VAD + Smart Turn v3 (1.2 s fallback)</td><td>The default 3 s fallback made p95 3.9 s; now p95 2.77 s end-to-end over 31 live turns <span class="tag meas">live</span></td></tr>
     <tr><td>Conversation logic</td><td>Framework-free agent core (no LangGraph)</td><td>One source of truth; testable without audio; ADR-002</td></tr>
     <tr><td>Recommendations</td><td>Explainable rules (days of cover, caps, MOQ, stock, adjacency)</td><td>History is one summary row per SKU: rules beat ML here, and every suggestion has a reason (ADR-013)</td></tr>
-    <tr><td>Data &amp; ops</td><td>Postgres 17, FastAPI dashboard, pytest (496+ tests), simulator harness</td><td>Transactions, idempotency, concurrency control; LLM-played retailers checked against the database</td></tr>
+    <tr><td>Data &amp; ops</td><td>Postgres 17, FastAPI dashboard, pytest (542 tests), simulator harness</td><td>Transactions, idempotency, concurrency control; LLM-played retailers checked against the database</td></tr>
   </table>
   <div class="foot"><span>Evidence: docs/spikes/phase0-report.md · docs/eval/ · docs/eval/voice-live/results.md</span><span>3 / 5</span></div>
 </section>
