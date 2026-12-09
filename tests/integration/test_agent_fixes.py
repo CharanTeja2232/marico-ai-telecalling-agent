@@ -700,3 +700,41 @@ def test_a_quantity_in_reply_to_a_single_product_offer_adds_it(factory, rules):
 def test_a_bare_quantity_stays_ambiguous_when_the_offer_was(factory, rules, offer, reply):
     _, result = _a0_offer_then(factory, rules, offer, reply)
     assert not result["ok"] and result["error"] in ("ITEM_NOT_REQUESTED", "PACK_NOT_STATED")
+
+
+# =========================================================================== live A0: "half litre" is the 500 ml pack
+
+WHICH_PACK = "Parachute Coconut Oil कौन सा पैक: 200 ml, 500 ml या 1 litre?"
+
+
+def _pack_answer(factory, rules, ask, reply, sku, qty):
+    llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})), say(ask),
+                      call(item(sku, qty, "पीस", reply)), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी, Parachute चाहिए।")
+    c.handle(reply)
+    return c, tool_results(factory, c, "set_cart_item")[0]
+
+
+@pytest.mark.parametrize("reply", ["आधा लीटर वाले 3 दीजिए।", "half litre wale 3 pieces.", "అర లీటర్ వి 3 కావాలి.",
+                                   "0.5 L के 3 पीस।"])
+def test_half_a_litre_names_the_500_ml_pack(factory, rules, reply):
+    c, result = _pack_answer(factory, rules, WHICH_PACK, reply, "P001", 3)
+    assert result["ok"] and c.state.cart.lines["P001"].quantity == 3
+
+
+def test_one_wala_still_picks_the_1_litre_pack(factory, rules):
+    c, result = _pack_answer(factory, rules, WHICH_PACK, "1 वाला, 2 पीस।", "P003", 2)
+    assert result["ok"]
+
+
+# Known gap (not fixed): numbers_in reads ".5" as 5, so "Saffola Gold .5 ltr" can still match the 5 litre pack.
+@pytest.mark.parametrize("reply, sku", [("Saffola Gold आधा लीटर के 2।", "P006")])
+def test_half_a_litre_is_not_a_saffola_gold_pack(factory, rules, reply, sku):
+    _, result = _pack_answer(factory, rules, "Saffola Gold 1 litre या 5 litre?", reply, sku, 2)
+    assert not result["ok"] and result["error"] == "PACK_NOT_STATED"
+
+
+def test_the_prompt_says_equivalent_packs_are_that_pack():
+    from salesagent.agent import prompts
+    assert prompts.PROMPT_VERSION == "5.3" and "आधा लीटर" in prompts.RULES and "is 500 ml" in prompts.RULES

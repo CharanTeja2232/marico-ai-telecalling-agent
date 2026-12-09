@@ -76,23 +76,52 @@ PACK_UNITS = {"ml": "ml", "एमएल": "ml", "litre": "l", "liter": "l", "lit
               "gm": "g", "gram": "g", "grams": "g", "ग्राम": "g", "గ్రాములు": "g", "గ్రాము": "g"}
 
 
+# Fractions of a litre or kilo as people say them (live A0, 2026-12-09: "half liter" was not understood).
+FRACTION_WORDS = {"half": 0.5, "आधा": 0.5, "आधे": 0.5, "आधी": 0.5, "aadha": 0.5, "adha": 0.5, "aadhe": 0.5,
+                  "adhe": 0.5, "అర": 0.5, "ara": 0.5, "quarter": 0.25, "पाव": 0.25, "pav": 0.25, "paav": 0.25,
+                  "डेढ़": 1.5, "dedh": 1.5, "ढाई": 2.5, "dhai": 2.5, "½": 0.5, "¼": 0.25}
+_BASE = {"l": ("ml", 1000), "ml": ("ml", 1), "kg": ("g", 1000), "g": ("g", 1)}
+
+
+def _canonical(size: float, unit: str) -> tuple[float, str]:
+    """Sizes compared on one scale: 0.5 l, half a litre and 500 ml are all (500, 'ml'); 1 kg is (1000, 'g')."""
+    base, factor = _BASE[unit]
+    return round(size * factor, 3), base
+
+
 def pack_key(label: str) -> tuple[float, str] | None:
-    """'500 ml' -> (500, 'ml'); '1 litre' -> (1, 'l')."""
+    """'500 ml' -> (500, 'ml'); '1 litre' -> (1000, 'ml'): the canonical size, as pack_mentions gives it."""
     found = pack_mentions(label)
     return next(iter(found)) if len(found) == 1 else None
 
 
-def pack_mentions(text: str | None) -> set[tuple[float, str]]:
-    """Every (size, unit) said in the text."""
+def _size_before(toks: list[str], i: int) -> list[float]:
+    """The size said just before the unit word at toks[i]: a fraction word ("half", "आधा", "అర", "half a"),
+    a written fraction ("1/2", "½", ".5"), or a number in digits or words ("500", "पाँच", "ek")."""
     from salesagent.agent.numbers import numbers_in  # local import: numbers sits in the agent package
 
-    toks = re.findall(r"\d+(?:\.\d+)?|[ऀ-ॣ०-ॿ]+|[ఀ-౿]+|[^\W\d_]+", (text or "").lower())
+    prev = toks[i - 1]
+    if prev in ("a", "an") and i >= 2 and toks[i - 2] in FRACTION_WORDS:  # "half a litre"
+        return [FRACTION_WORDS[toks[i - 2]]]
+    if prev in FRACTION_WORDS:
+        return [FRACTION_WORDS[prev]]
+    if re.fullmatch(r"\d+/\d+", prev):
+        a, b = prev.split("/")
+        return [int(a) / int(b)] if int(b) else []
+    if re.fullmatch(r"\d*\.\d+", prev):
+        return [float(prev)]
+    return [float(n) for n in numbers_in(f"{prev} litre")]  # a unit word after it makes "ek"/"do" count
+
+
+def pack_mentions(text: str | None) -> set[tuple[float, str]]:
+    """Every pack size said in the text, canonical (see _canonical): "half liter", "आधा लीटर", "అర లీటర్",
+    "0.5 L" and "500 ml" all give (500, 'ml'). A bare number is a count, not a pack."""
+    toks = re.findall(r"\d+/\d+|\d*\.\d+|\d+|[½¼]|[ऀ-ॣ०-ॿ]+|[ఀ-౿]+|[^\W\d_]+", (text or "").lower())
     out = set()
     for i, tok in enumerate(toks):
         unit = PACK_UNITS.get(tok)
         if unit and i:
-            for n in numbers_in(f"{toks[i - 1]} litre"):  # a unit word after it makes "ek"/"do" count
-                out.add((float(n), unit))
+            out |= {_canonical(n, unit) for n in _size_before(toks, i) if n > 0}
     return out
 
 

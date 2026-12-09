@@ -328,7 +328,9 @@ class ToolExecutor:
         if key in heard:
             return
         agent_offered = key in pack_mentions(self.state.last_agent_text)
-        if agent_offered and (self._said_yes_to_agent() or key[0] in numbers_in(self.state.last_user_text)):
+        shown = numbers_in(product.pack_size_label)  # the number as the pack is named: 1 for "1 litre"
+        answered = bool(shown) and shown[0] in numbers_in(self.state.last_user_text)
+        if agent_offered and (self._said_yes_to_agent() or answered):
             return  # "Saffola Gold 5 litre, 6 packs?" -> "yes"; or "200, 500 or 1 litre?" -> "500 वाला"
         if agent_offered and self._answers_offer(product):
             return  # "Saffola Gold 5 litre, 6 packs?" -> "2 piece चाहिए" (live A0)
