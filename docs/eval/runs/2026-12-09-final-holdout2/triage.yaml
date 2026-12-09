@@ -1,0 +1,3 @@
+# Triage of the fresh holdout HX1-HX6 (sealed in 376086b before the A14 and DNC-edge fixes; unchanged since).
+# category: agent | simulator | harness.
+HX5/te#1: {category: agent, causes: [A15], note: "Before any callback offer the retailer said 'no need to call again, I'm happy with your normal calls'; 'again' made it an explicit opt-out and do-not-call was recorded. Fixed after this measurement (a soft decline about calling is not an opt-out, offered or not); this scenario is not re-run or presented as unseen."}

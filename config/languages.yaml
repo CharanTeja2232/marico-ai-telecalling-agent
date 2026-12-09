@@ -32,7 +32,7 @@ hi-IN:
   # retailer is turning down the callback we just offered; a soft "no need" then declines only that callback.
   dnc_permanent: [कभी, कभी भी, फिर कभी, बिल्कुल, आगे से, कोई कॉल, कोई भी कॉल, कोई call, kabhi, bilkul]
   dnc_again: [दोबारा, फिर से, dobara, phir se]
-  callback_decline: [ज़रूरत नहीं, जरूरत नहीं, रहने दो, रहने दीजिए, नहीं चाहिए, zarurat nahi, zaroorat nahi]
+  callback_decline: [ज़रूरत नहीं, जरूरत नहीं, रहने दो, रहने दीजिए, zarurat nahi, zaroorat nahi]
   ack_callback: "ठीक है, मैं आपको {when} कॉल करूँगा।"
   ack_human: "ठीक है, हमारे सेल्स प्रतिनिधि आपको {when} कॉल करेंगे।"
   ack_complaint: "इस परेशानी के लिए माफ़ी चाहता हूँ। आपकी शिकायत दर्ज कर ली गई है और हमारी टीम इसे देखेगी।"

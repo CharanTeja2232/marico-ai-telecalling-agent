@@ -553,3 +553,21 @@ def test_dont_call_me_again_without_an_offer_is_explicit(factory, rules):
     c.handle("Yes, speaking")
     c.handle("Don't call me again, I order from the distributor directly.")
     assert c.state.outcome == "DO_NOT_CALL"
+
+
+@pytest.mark.parametrize("reply", [
+    "నాకు ఈరోజు ఏమీ అవసరం లేదు. మళ్ళీ కాల్ చేయాల్సిన అవసరం లేదు, మీ మామూలు కాల్స్ వస్తే సంతోషంగా తీసుకుంటాను.",
+    "आज कुछ नहीं चाहिए, दोबारा कॉल करने की ज़रूरत नहीं, आपकी नॉर्मल कॉल आती रहें",
+    "Nothing today, and no need to call again about it, your usual calls are fine.",
+])
+def test_no_need_to_call_again_without_an_offer_is_not_an_opt_out(factory, rules, reply):
+    """Fresh holdout HX5/te (fixed after it was measured; not re-run as an unseen test)."""
+    telugu = "మళ్ళీ" in reply
+    identity = [call(("confirm_identity", {"status": "confirmed"})), say("సరే, చెప్పండి." if telugu else "जी, बताइए।")]
+    llm = ScriptedLLM(*identity, call(("set_do_not_call", {"reason": "no need to call again"})),
+                      call(("end_call", {"outcome": "DECLINED"})))
+    c = start(factory, rules, llm, retailer="R014" if telugu else "R022")
+    c.handle("అవును" if telugu else "हाँ जी")
+    c.handle(reply)
+    assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "CALLBACK_DECLINED"
+    assert c.state.outcome == "DECLINED"

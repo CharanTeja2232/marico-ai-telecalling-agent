@@ -512,17 +512,22 @@ class ToolExecutor:
 
     def _set_do_not_call(self, s, effects, reason: str):
         """D1, refined: a permanent opt-out ("never call me", "कभी कॉल मत करना") is honoured at once.
-        Turning down the call back we just offered ("no thanks, no need to call again") is not an
-        opt-out: only that callback is declined. "Again" is explicit when it isn't an answer to our
-        offer. Anything else is clarified once, and a "no" to the clarification is respected."""
+        Turning down a call back ("no thanks, no need to call again", "ज़रूरत नहीं") is not an opt-out:
+        only that callback is declined. A bare "again" is explicit unless it answers our offer.
+        Anything else is clarified once, and a "no" to the clarification is respected."""
         st = self.state
         said = st.last_user_text
         permanent = _has_any(said, templates.words("dnc_permanent"))
         offered = "?" in st.last_agent_text and bool(_CALL.search(st.last_agent_text))
-        if not permanent and offered and _has_any(said, templates.words("callback_decline")):
+        soft = templates.words("callback_decline")
+        about_calling = any(_has_any(c, soft) and _CALL.search(c) for c in re.split(r"[,.;!?।॥]+", said))
+        if not permanent and (about_calling or (offered and _has_any(said, soft))):
+            # "No need to call again (for this)" declines a call back, offered or not; only a permanent marker
+            # opts out (fresh holdout HX5/te: "no need to call again, I'm happy with your normal calls" was
+            # recorded as do-not-call because no offer had been made yet).
             st.flags["callback_offered"] = True
-            raise DomainError("CALLBACK_DECLINED", "They turned down the call back you just offered, not all future "
-                                                   "calls. Do not set do-not-call; end the call with DECLINED.")
+            raise DomainError("CALLBACK_DECLINED", "They turned down a call back, not all future calls. Do not set "
+                                                   "do-not-call; end the call with DECLINED.")
         explicit = permanent or (bool(_has_any(said, templates.words("dnc_again"))) and not offered)
         if not explicit and not self.state.flags.get("dnc_clarify_asked"):
             self.state.flags["dnc_clarify_asked"] = True
