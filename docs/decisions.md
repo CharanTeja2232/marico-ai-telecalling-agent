@@ -416,4 +416,7 @@ Each record states the context, the alternatives considered, the decision, why, 
   - No token streaming: the first audio waits for the turn's final LLM round. Phase 5 measured each round at p50 0.23 s and p95 0.5 s, and tool turns take 2–3 rounds.
   - D4 language rewrites add their own latency.
   - Per the user, no streaming optimisation is added until this non-streaming version is correct and measured.
-- **Evidence:** To be added from Phase 6: per-stage latency (end of speech → first meaningful audio p50/p95), parity results, and the live test of the six surprise scenarios.
+- **Evidence:**
+  - *Parity, measured 2026-12-09 (controlled):* 7 scripted calls were run through `Conversation.handle` and through the voice pipeline with a fake TTS and output: Hindi and Telugu orders, a busy callback, not today then a declined offer, a complaint with an order, a complaint plus a person request, and do-not-call. Every spoken line, tool call, order, case, callback and outcome was identical.
+  - *Barge-in, controlled:* a barge-in on the read-back blocked the order (READBACK_REQUIRED). The order was placed only on the yes that followed the read-back heard in full.
+  - *Pending (paid, awaiting approval):* per-stage latency, end of speech to first meaningful audio p50 and p95, and the live test of the six surprise scenarios.

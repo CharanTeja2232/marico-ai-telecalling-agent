@@ -57,3 +57,10 @@ voice:                          # the voice bridge (Phase 6, ADR-018); starting 
   duplicate_window_s: 3.0       # the same words again this soon, with no reply in between, are a duplicate
   empty_turn_wait_s: 0.5        # a turn with no words that cut the bot off: resume what was cut after this
   end_timeout_s: 20             # end the pipeline this long after the closing even if playback is never reported
+  smart_turn_stop_secs: 1.2     # Smart Turn's silence fallback; Phase 0's default 3 s made p95 3.9 s (plan item 6)
+  stt_model: saaras:v4          # ADR-003, Phase 0
+  stt_mode: codemix             # Hinglish kept as spoken; language auto-detected per utterance (L4 test pending)
+  tts_model: bulbul:v3
+  tts_voice: shubh
+  keyterms: [Marico, Parachute, Saffola, Saffola Gold, Saffola Oats, Livon, Set Wet, Nihar, Nihar Naturals]
+

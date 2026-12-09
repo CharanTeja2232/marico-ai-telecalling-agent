@@ -99,6 +99,12 @@ class VoiceRules(BaseModel):
     duplicate_window_s: float
     empty_turn_wait_s: float
     end_timeout_s: float
+    smart_turn_stop_secs: float
+    stt_model: str
+    stt_mode: str
+    tts_model: str
+    tts_voice: str
+    keyterms: list[str]
 
 
 class BusinessRules(BaseModel):

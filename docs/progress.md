@@ -1,10 +1,12 @@
 # Progress
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Current phase
 
-**Phase 5 complete (2026-12-09): all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)). Phase 6 is proposed in [phase6-plan.md](phase6-plan.md) and waits for the user's review; nothing in it is built.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
+**Phase 6 (voice) in progress.** Approved 2026-12-09 with the bridge architecture (ADR-018). Everything that can be built and tested without paid speech is done. The live runs wait for the user to approve the cost estimate ([phase6-plan.md §7](phase6-plan.md#7-cost-estimate-for-paid-voice-testing-for-approval)).
+
+Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)).
 
 ## Done
 
@@ -186,6 +188,37 @@ Last updated: 2026-12-08
 
 ## In progress
 
+- **Phase 6: voice** (2026-12-09):
+  - **Pre-work, approved by the user:**
+    - The pitch guard tracks offers across sentences (`_guard_offers`). 9 regression tests use the exact sentences of the four A10 calls, plus negatives.
+    - The HX5 fix has a replay regression test. It is not presented as an unseen test.
+    - The measured Phase 5 run folders were verified unchanged.
+    - ADR-018 is recorded and the architecture diagrams are updated.
+  - **Bridge, `voice/bridge.py`:**
+    - Jobs run one at a time in a worker thread: turns, playback reports and the hang-up. Turns that queue up are merged.
+    - A reply waits while the retailer is talking.
+    - Each Say gets its own `TTSSpeakFrame`. The opening and the closing cannot be interrupted, and the pipeline ends after the closing has played.
+    - Echo of the bot's own words (L2) is dropped, and so are duplicate turns and repeated final transcripts. Whatever they cut off is said again, once.
+    - A disconnect drops unanswered turns, then hangs up.
+  - **Core:**
+    - `Say.readback` tags the read-back.
+    - `readback_played(key, completed)` changes only the read-back it names.
+    - `hang_up()` logs open requests and ends the call as DROPPED.
+    - Every turn records where its time went.
+  - **Pipeline and report:**
+    - `voice/pipeline.py`: SmallWebRTC, Saaras v4 codemix with keyterms, the user aggregator for VAD and Smart Turn (`stop_secs` 1.2 s), the bridge, Bulbul v3. There is no Pipecat LLM service.
+    - `voice/report.py`: p50 and p95 per stage, from per-turn `latency` events.
+  - **Parity, controlled:** 7 scripts are identical in text and voice (words, tools, database). A barge-in on the read-back blocks the order until it is heard in full.
+  - **Suite: 453 passing.** Bridge tests use real Pipecat frames with a fake TTS and output that play silence in real time; they were stable across 3 reruns.
+  - **Not measured yet (needs paid runs):**
+    - all latency figures;
+    - turn-stop tuning;
+    - echo with speakers;
+    - STT language lock and keyterms (L4, L8);
+    - the live test of the six scenarios.
+
+    The filler (item 4) is deferred until latency is measured.
+
 - **Phase 5 exit** (2026-12-09, user-approved A14 and DNC-edge fixes; final verification within the ₹67 cycle cap):
   - Fresh holdout HX1–HX6, sealed before the fixes (`376086b`).
   - A14 request ledger (ADR-017): requests are noticed with strict hi/en/te phrase pairs; no closing path ends the call while one is open; on a second attempt the backend logs it itself.
@@ -295,4 +328,6 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. The user reviews the Phase 6 plan ([phase6-plan.md](phase6-plan.md)): the bridge architecture (ADR-018 to record), the work items, and whether to apply the per-utterance pitch guard first. Then a cost estimate for Sarvam STT/TTS before any paid voice run.
+1. The user approves (or resizes) the paid voice testing in [phase6-plan.md §7](phase6-plan.md#7-cost-estimate-for-paid-voice-testing-for-approval). The recommendation is about 32 calls at about ₹5 each, about ₹160, with a cap of ₹175. The smaller option is 12 calls for about ₹60.
+2. Write the six-scenario checklist (plan item 11): what the retailer says, what must be heard, what the database must show.
+3. Bring-up calls (batch A): first connection, turn stop, echo with speakers, STT language and keyterms. Then the scenarios (batch B), the latency report and any fixes, each re-run (batch C).

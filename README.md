@@ -11,7 +11,7 @@ It also handles callbacks, complaints, requests for a human, and do-not-call req
 
 Built for Marico's "AI-Powered General Trade Telecalling" challenge. All data is synthetic.
 
-**Status:** Phase 0 (voice and model spike) in progress. See [docs/progress.md](docs/progress.md).
+**Status:** Phase 6 (voice) in progress; Phases 0–5 are complete. See [docs/progress.md](docs/progress.md).
 
 ## Inputs
 
@@ -73,6 +73,20 @@ Replay a scripted call:
 
 ```bash
 .venv/bin/python -m salesagent.agent.cli R022 --script scripts/calls/hi_order_r022.txt -v
+```
+
+## Talk to the agent (voice, in the browser)
+
+The same agent core, with Pipecat, Saaras and Bulbul. This uses paid Sarvam speech APIs and writes to the development database. Use headphones. Start it, open http://localhost:7860/client and press Connect:
+
+```bash
+.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R022
+```
+
+Per-stage latency (p50 and p95) across voice calls:
+
+```bash
+.venv/bin/python -m salesagent.voice.report
 ```
 
 ## Phase 0 spike

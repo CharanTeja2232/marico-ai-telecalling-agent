@@ -20,6 +20,7 @@ How the system fits together and how a call flows through it. Schema, tool contr
     - a one-shot language rewrite.
 
     Plus the request ledger (`agent/requests.py`, ADR-017). **Phase 5 complete (2026-12-09).** **Phase 6 (voice) approved 2026-12-09, in progress** ([phase6-plan.md](phase6-plan.md), ADR-018).
+    Built and tested without audio: the voice bridge (`voice/bridge.py`), the pipeline (`voice/pipeline.py`) and the latency report (`voice/report.py`). Live runs are pending.
 - **Designed, not built:** everything else below.
 
 ## 1. Components
@@ -73,7 +74,6 @@ sequenceDiagram
     B->>B: drop duplicates / echo of the bot's own words; one turn at a time
     B->>W: run handle(text, language) off the event loop
     W->>C: LLM rounds, tools, guards (blocking I/O)
-    Note over B,T: filler phrase only if nothing is ready after 700 ms
     C-->>W: Say list (templates and LLM text)
     W-->>B: result
     B->>T: speak each Say (read-back tagged)
@@ -82,6 +82,8 @@ sequenceDiagram
 ```
 
 - **Single source of truth:** state, tools and business rules live only in `Conversation`. The bridge holds no business state. It holds only plumbing: the current turn, what is being spoken, and timing.
+- **Interruptions:** when the retailer starts talking, Pipecat interrupts the bot. The bridge marks every Say that had not finished playing as *cut*, and a cut read-back cannot be confirmed. If the turn that cut it turns out to be the bot's own echo, a duplicate or wordless noise, the bridge says the cut part again, once.
+- **Never two turns at once:** one job queue and one worker thread. Turns that arrive while the core is working are merged into one. A reply that is ready while the retailer is still talking waits until they stop.
 - **Latency is measured per stage:** STT finalisation, agent processing (LLM rounds, tools, language rewrite) and TTS time to first audio. The headline figure is the end of the retailer's speech to the first meaningful audio (fillers excluded, ADR-012).
 
 ## 2. Call lifecycle

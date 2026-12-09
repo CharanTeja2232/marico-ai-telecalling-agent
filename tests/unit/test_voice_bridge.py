@@ -214,3 +214,40 @@ def test_every_answered_turn_gets_a_latency_row_with_each_stage():
     assert {"stt_ms", "turn_ms", "queue_ms", "agent_ms", "llm_ms", "rewrite_ms", "tts_ms", "meaningful_ms"} <= set(row)
     assert row["meaningful_ms"] >= row["turn_ms"] + row["tts_ms"] - 5
     assert ("latency", row) in conv.events
+
+
+# --------------------------------------------------------------------------- the real pipeline, latency report
+
+
+def test_the_real_pipeline_assembles_in_order_without_connecting():
+    from pipecat.processors.frame_processor import FrameProcessor
+
+    from salesagent.config import business_rules
+    from salesagent.voice import pipeline as vp
+
+    class Transport:
+        def input(self):
+            return FrameProcessor(name="in")
+
+        def output(self):
+            return FrameProcessor(name="out")
+
+    pipe, bridge = vp.build(Transport(), FakeConv(), business_rules().voice, "not-a-key")
+    names = [type(p).__name__ for p in pipe.processors][1:-1]
+    assert names == ["FrameProcessor", "SarvamSTTService", "TranscriptTap", "LLMUserAggregator", "VoiceBridge",
+                     "SarvamTTSService", "PlaybackTap", "FrameProcessor"]  # no LLM service (ADR-018)
+    assert vp.tts_language_frame("te-IN").delta.language == "te-IN"
+
+
+def test_latency_summary_splits_tool_turns_and_skips_cut_ones():
+    from salesagent.voice.report import pct, render, summarise
+
+    rows = [{"meaningful_ms": 900, "tools_ms": 0, "llm_rounds": 1, "rewrite_ms": 0},
+            {"meaningful_ms": 1500, "tools_ms": 40, "llm_rounds": 2, "rewrite_ms": 0},
+            {"meaningful_ms": 2100, "tools_ms": 30, "llm_rounds": 3, "rewrite_ms": 800},
+            {"meaningful_ms": None, "cut_before_audio": True}]
+    s = summarise(rows)
+    assert s["turns"] == 4 and s["cut_before_audio"] == 1 and s["rewrites"] == 1
+    assert s["tool"]["meaningful_ms"] == {"n": 2, "p50": 1800, "p95": 2070}
+    assert s["no_tool"]["meaningful_ms"]["p50"] == 900 and pct([1, 2, 3, 4], 0.5) == 2
+    assert "Speech end → first meaningful audio" in render(s)

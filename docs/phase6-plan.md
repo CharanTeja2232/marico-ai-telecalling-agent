@@ -1,6 +1,27 @@
-# Phase 6 plan: voice integration (for review, not started)
+# Phase 6 plan: voice integration
 
-**Status:** Draft for the user's review, written at the Phase 5 exit (2026-12-09). Nothing here is built. It refines [build-plan §11 Phase 6](build-plan.md#phase-6-voice-integration) using what Phase 5 learned.
+**Status (2026-12-09):** Approved by the user with the bridge architecture (ADR-018). The free work is built and tested; the live, paid steps wait for approval of the estimate in §7. This plan refines [build-plan §11 Phase 6](build-plan.md#phase-6-voice-integration) using what Phase 5 learned.
+
+**Where each item stands** (numbers refer to §3):
+
+- **Built and tested without audio** (real Pipecat frames, a fake TTS and output transport that play silence in real time):
+  - item 1, the bridge, with the pipeline module (`voice/pipeline.py`);
+  - item 2, read-back completion from real playback;
+  - item 3, TTS language follows the session;
+  - item 5, the per-stage latency rows and report (`voice/report.py`);
+  - item 7, the echo guard;
+  - item 10, text/voice parity: 7 scripts with identical words, tools and database outcome, plus a barge-in case where voice correctly differs.
+- **Waits for the paid live run:**
+  - item 6, turn stop (Smart Turn `stop_secs` set to 1.2 s, not yet measured);
+  - item 7's check with speakers;
+  - items 8 and 9 (STT language and keyterms);
+  - item 11, the six surprise scenarios;
+  - all latency numbers.
+- **Deferred:** item 4, the filler. It hides latency but does not reduce it. It will be added only if the measured p95 needs it, so the first measurements are clean.
+- **Pre-work, done:**
+  - The pitch guard now tracks offers across sentences (§5).
+  - The HX5 fix has a replay regression test.
+  - The measured Phase 5 results are unchanged.
 
 ## 1. Goal
 
@@ -81,9 +102,39 @@ Out of scope: telephony (PSTN/SIP), the dashboard (Phase 7), and any new agent f
 - **Echo without headphones.** Demos use headphones until item 7 is proven.
 - **Pipecat 1.18 APIs change often.** Check installed source for every parameter (CLAUDE.md).
 
-## 7. Cost (to estimate and approve before spending)
+## 7. Cost estimate for paid voice testing (for approval)
 
-- Sarvam STT and TTS are billed per audio minute or character; prices to be checked on the dashboard.
-- Expected usage: about 40 short calls for development, item 6 tuning and the live test, about 1.5–2 minutes each.
-- LLM cost per call is like Phase 5 (about ₹0.14 at the highest published price).
-- A concrete estimate comes with the first Phase 6 step, before any paid run.
+**Prices** are Sarvam's published pay-as-you-go rates, read on 2026-12-09 from the [pricing page](https://docs.sarvam.ai/api/getting-started/pricing). They exclude GST, and the account dashboard is authoritative.
+
+- Speech to text: ₹0.49 per minute, billed per second. REST, streaming and batch cost the same.
+- Bulbul v3 text to speech: ₹3.00 per 1,000 characters.
+- `sarvam-105b-conversations`: ₹10 input / ₹0.25 cached / ₹25 output per 1M tokens. This introductory price runs to the end of 2026; the estimate uses the highest price we have seen (`config/eval_pricing.yaml`).
+
+**Per call:**
+
+| Part | Basis | ₹ per call |
+|---|---|---|
+| TTS | Measured: the agent speaks 568 characters per call on average (90th percentile 798) in the 165 Phase 5 calls. Assumed: voice adds replays (echo or noise resumes, re-reads after barge-in), so 1,000 characters | 3.00 |
+| STT | Assumed: Pipecat streams the microphone for the whole connection, so billing equals call length, about 3 minutes with a human | 1.47 |
+| LLM | Measured: ₹0.15 mean and ₹0.25 at the 90th percentile in Phase 5, which included the simulator and audits that a live call doesn't need | ≤ 0.25 |
+| **Total** | | **about ₹5** |
+
+**Proposed runs:**
+
+| Batch | Calls | What it settles | ₹ |
+|---|---|---|---|
+| A. Bring-up and tuning | 8 | First real connection; turn stop at 1.2 s (item 6); echo with speakers (item 7); STT language lock and keyterms (items 8, 9) | 40 |
+| B. Six surprise scenarios in Hindi, English and Telugu | 18 | Item 11 against a written checklist; together with A, about 120–150 answered turns for p50/p95 | 90 |
+| C. Re-runs after any fix | 6 | Confirms fixes | 30 |
+| **Total** | **32** | | **≈ ₹160** (proposed cap ₹175) |
+
+**Smaller option:**
+
+- 4 bring-up calls, the six scenarios in Hindi only, and 2 re-runs: 12 calls, about ₹60.
+- The cost is fewer languages verified by voice and a thinner p95 (about 50 turns).
+
+**Notes:**
+
+- A live call needs a person speaking into the browser, so the user plays the retailer.
+- Leaving a connection open still bills STT. The pipeline is closed after each call.
+- The bridge records every turn's latency in `call_events`. `python -m salesagent.voice.report` prints p50 and p95.

@@ -478,7 +478,7 @@ Details: [eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md). Wha
 
 ### Phase 6: Voice integration
 
-> **Proposed revision for review:** [phase6-plan.md](phase6-plan.md). The main change is that a bridge feeds final transcripts to the tested `Conversation` core, instead of registering the tools with Pipecat's LLM service.
+> **Revised and approved (2026-12-09):** see [phase6-plan.md](phase6-plan.md) and ADR-018. A bridge feeds final transcripts to the tested `Conversation` core, instead of registering the tools with Pipecat's LLM service. Status: the bridge, the pipeline, read-back tracking, echo and duplicate guards, the latency report and text/voice parity are built and tested. The live runs wait for cost approval.
 
 
 Build `voice/pipeline.py` and `voice/bridge.py` from the Phase 0 findings:

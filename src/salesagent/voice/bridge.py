@@ -86,7 +86,9 @@ def echo_overlap(heard: str, spoken: list[str]) -> float:
 
 def language_code(language) -> str | None:
     value = getattr(language, "value", language)
-    return str(value) if value else None
+    if not value:
+        return None
+    return "en-IN" if str(value).startswith("en") else str(value)  # as in Phase 0: en-US etc. are English
 
 
 @dataclass
@@ -174,6 +176,11 @@ class VoiceBridge(FrameProcessor):
         if self._closed:
             return
         self._closed = True
+        if self.conv.state.stage == "ENDED":  # said goodbye already; nothing to record
+            return
+        if self._worker is None or self._worker.done():
+            await asyncio.to_thread(self.conv.hang_up)
+            return
         self._jobs = deque(j for j in self._jobs if j.kind != "turn")
         done = asyncio.get_running_loop().create_future()
         self._enqueue(_Job("call", fn=self.conv.hang_up, done=done))
