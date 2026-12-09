@@ -47,7 +47,7 @@ hi-IN:
   decline_all: [कुछ नहीं चाहिए, कुछ नहीं लेना, कुछ नहीं मंगाना, आज नहीं, ज़रूरत नहीं, जरूरत नहीं, ऑर्डर नहीं, order नहीं,
                 नहीं मंगा, बस इतना ही, इतना ही, बस यही, kuch nahi chahiye, aaj nahi]
   # A do-not-call request is explicit when it says "again / ever / any call" (D1); otherwise ask once.
-  dnc_explicit: [दोबारा, फिर से, फिर कभी, कभी, कोई कॉल, कोई भी कॉल, कॉल मत करना, dobara, phir se, kabhi]
+  dnc_explicit: [दोबारा, फिर से, फिर कभी, कभी, कोई कॉल, कोई भी कॉल, कोई call, dobara, phir se, kabhi]
 
 en-IN:
   name: English

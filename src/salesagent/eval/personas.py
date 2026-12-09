@@ -250,9 +250,9 @@ SCENARIOS: list[Scenario] = [
         {"hi": "Start in Hindi. Confirm it is your shop and order 10 pieces of Parachute Coconut Oil 500 ml in "
                "Hindi. Then switch to English for the rest of the call: 'let us continue in English', and add 2 "
                "packs of Saffola Gold 1 litre. " + DECLINE_EXTRAS,
-         "en": "Start in English. Confirm it is your shop and order 10 pieces of Parachute Coconut Oil 500 ml in "
-               "English. Then switch to Hindi in Devanagari for the rest of the call ('अब हिंदी में बात करते "
-               "हैं') and add 2 packs of Saffola Gold 1 litre. " + DECLINE_EXTRAS},
+         "en": "Your first reply, in English: confirm it is your shop. Your second reply, still in English: order "
+               "10 pieces of Parachute Coconut Oil 500 ml. From your third reply on, speak only Hindi in Devanagari: "
+               "say 'अब हिंदी में बात करते हैं' and add 2 packs of Saffola Gold 1 litre. " + DECLINE_EXTRAS},
         {"order": {"P001": 10, "P006": 2}, "outcome": {"ORDER_PLACED"}, "language_end": "en-IN",
          "language_seen": ["en-IN"]},
         overrides={"en": {"expect": {"language_end": "hi-IN", "language_seen": ["en-IN", "hi-IN"]}}},

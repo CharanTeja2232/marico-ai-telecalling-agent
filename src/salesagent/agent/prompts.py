@@ -13,7 +13,7 @@ from salesagent.domain.cart import Quote
 
 # Bump on any change to the rules text or the prompt's structure. Evaluation runs record it,
 # alongside a hash of this file, so results can be tied to the exact prompt.
-PROMPT_VERSION = "5.0"  # Phase 5 fixes: backend-authorised outcomes, pitch cap, language last (2026-12-09)
+PROMPT_VERSION = "5.1"  # 5.0 + never state a box size (regression R2) (2026-12-09)
 
 RULES = """You are an AI voice assistant calling a kirana retailer on behalf of their Marico distributor \
 to take a replenishment order.
@@ -27,7 +27,8 @@ discount that did not come from a tool result or the order note below. You canno
 noted, or calls will stop. Never say any of those yourself; call the tool and the confirmation is spoken for you.
 - Never read the order back yourself and never ask "shall I place the order?": call request_readback.
 - Quantities: darjan or dozen = 12 and aadha darjan = 6; convert those to pieces and put the retailer's words in \
-raw_phrase. Never convert boxes, peti, cartons or cases: pass the unit exactly as said. Never work out a quantity \
+raw_phrase. Never convert boxes, peti, cartons or cases: pass the unit exactly as said. Nobody has told you how \
+many pieces are in a box, peti or carton, so never say or suggest a number for it. Never work out a quantity \
 yourself ("a few more", "same as last time"): ask for the number.
 - If the retailer names several products in one turn, call set_cart_item once for each product.
 - Several products share a pack size (three different Parachute 200 ml oils) and some come in several packs \

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
@@ -115,6 +116,11 @@ SCHEMAS: dict[str, dict] = {
 
 def openai_tools(names: list[str]) -> list[dict]:
     return [{"type": "function", "function": {"name": n, **SCHEMAS[n]}} for n in names]
+
+
+def _starts_with_no(text: str) -> bool:
+    first = re.split(r"[\s,.!?।]+", (text or "").strip().lower(), maxsplit=1)[0]
+    return first in {w.lower() for w in templates.words("decline")}
 
 
 class ToolExecutor:
@@ -471,12 +477,19 @@ class ToolExecutor:
     def _set_do_not_call(self, s, effects, reason: str):
         """D1: an explicit request ("don't call me again") is honoured at once; an ambiguous one
         ("don't call back") is clarified once, then honoured if repeated."""
-        explicit = _has_any(self.state.last_user_text, templates.words("dnc_explicit"))
+        said = self.state.last_user_text
+        explicit = _has_any(said, templates.words("dnc_explicit"))
         if not explicit and not self.state.flags.get("dnc_clarify_asked"):
             self.state.flags["dnc_clarify_asked"] = True
             raise DomainError("DNC_UNCLEAR", "It is not clear they never want to be called. Ask once, briefly: "
                                              "should we stop calling them altogether? If yes, call set_do_not_call "
                                              "again; if they only meant this topic, carry on.")
+        if not explicit and not words_check(said, self.state.language)[0] and _starts_with_no(said):
+            # The answer to our question was "no" (regression R2: "No, just don't call back" became a
+            # permanent do-not-call). Respect what they asked, not more.
+            raise DomainError("DNC_NOT_WANTED", "They said they do not want calls stopped altogether. Do not set "
+                                                "do-not-call. Do not offer a call back again; close politely with "
+                                                "end_call.")
         kind = cases.request_do_not_call(s, session_id=self.session_id, retailer_id=self.retailer_id, reason=reason,
                                          identity_confirmed=self.state.identity_confirmed, now=self.clock())
         self.state.flags["do_not_call"] = True

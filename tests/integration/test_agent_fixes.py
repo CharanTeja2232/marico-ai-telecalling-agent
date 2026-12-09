@@ -348,3 +348,18 @@ def test_the_rewrite_request_carries_the_text_and_asks_for_a_translation(factory
     c.handle("Is the Parachute 500 ml available?")
     rewrite = llm.seen[-1]["system"]  # ScriptedLLM records the first message of each call
     assert rewrite.startswith("Translate this reply") and "5 pieces डाल दिए हैं" in rewrite
+
+
+def test_a_no_to_the_clarifying_question_is_not_a_do_not_call(factory, rules):
+    """Regression R2 (CS03/en): 'stop calling you altogether?' -> 'No, just don't call back' was
+    recorded as a permanent do-not-call."""
+    llm = ScriptedLLM(*IDENTITY, call(("set_do_not_call", {"reason": "don't call back"})),
+                      say("क्या हम आपको आगे से बिल्कुल कॉल न करें?"),
+                      call(("set_do_not_call", {"reason": "confirmed"})), say("ठीक है।"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("200 ml आने पर ही बताना, कॉल बैक मत करना")
+    c.handle("नहीं, बस इस बारे में कॉल मत करना")
+    assert [r.get("error") for r in tool_results(factory, c, "set_do_not_call")] == ["DNC_UNCLEAR", "DNC_NOT_WANTED"]
+    with factory() as s:
+        assert not s.get(m.RetailerPreference, "R022").do_not_call
