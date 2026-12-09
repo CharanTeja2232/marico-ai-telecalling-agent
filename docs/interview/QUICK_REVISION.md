@@ -75,7 +75,7 @@ Five layers (book ch. 1):
 | 5 of 10 | A single LLM audit said NO to an identical clear yes | `2026-12-09-baseline.md` §3 |
 | ₹66.43 of ₹67 | Phase 5 spend at the highest published price | `phase5-final.md` |
 | ₹0.14 | LLM cost per simulated call (highest price) | `2026-12-09-improvement-cycle.md` §3 |
-| 496 | Automated tests | `README.md` |
+| 542 | Automated tests (final run) | `README.md` |
 | ₹10.53 | Worst case for one live voice call, used by the spend gate | `docs/eval/voice-live/matrix.md` §3 |
 | ₹40 cap, ₹12 reserve | Paid voice budget; validation may only reach ₹28 | `config/voice_budget.yaml` |
 | 5 calls, ₹21.40 | Live validation spend, rehearsals included; the gate still admits 3 demo calls | `docs/eval/voice-live/results.md` |

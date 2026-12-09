@@ -112,7 +112,7 @@ MATRIX: list[LiveCall] = [
         cue={2: "before the agent reads the order back",
              3: "while the read-back is still playing, right after you hear Jasmine",
              4: "after the order has been read out again in full"},
-        voice={"readback_interrupted": True},  # the last live call: carries the barge-in R1 and S2-en didn't reach
+        voice={"readback_interrupted": True},  # the last live call carries the barge-in
     ),
     LiveCall(
         "S6-te", "Refuses today, agrees to a callback (conversational intelligence)", "R014", "te",

@@ -363,7 +363,7 @@ flowchart TD
 | `voice/` | Pipecat pipeline, bridge, latency report, spend meter, live scorecard | `pipeline.build`, `pipeline.run_bot`, `bridge.VoiceBridge`, `meter.gate` |
 | `eval/` | Scenario harness | `personas`, `simulator`, `checks`, `run`, `rescore`, `holdout`, `holdout2` |
 | `api/` | The Phase 7 dashboard: FastAPI and one static page that polls it (ADR-019); the mock distributor OMS | `main`, `oms_mock` |
-| `tests/` | `unit/` (no database) and `integration/` (Postgres) | 496 tests (`README.md`) |
+| `tests/` | `unit/` (no database) and `integration/` (Postgres) | 542 tests (`README.md`; final run 2026-12-09) |
 
 ### 3.2 Trace: a Hindi order, end to end
 
@@ -1383,5 +1383,5 @@ The aim is to explain any part of the system from memory and defend each decisio
 
 **Not verified here:**
 
-- The test suite wasn't run (the database was in use by the main session). The count of 496 comes from `README.md`. The two live fixes added regression tests (6 and 17, per their commit and `results.md`); whether the README count includes them isn't stated.
+- The test count is from the main session's final suite run on 2026-12-09: 542 passing, including the two live fixes' regression tests.
 - Live voice results are quoted from `results.md` as written. The call recordings and the database events weren't re-analysed here.

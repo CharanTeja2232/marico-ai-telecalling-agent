@@ -33,7 +33,7 @@ Edit the text here. I will apply your changes to the HTML and rebuild the PDFs (
 
 | Sells like a person | Understands the retailer | Safe by construction | Evidence |
 |---|---|---|---|
-| • Confirms the shop before disclosing anything • "Your last Parachute order should have run out" • One cross-sell, at most two pitches, never re-offers after a no | • Code-mixed Hindi, English, Telugu; switches language • "आधा लीटर", "dozen", "10 boxes" (asks, never guesses) • Changes mid-order, complaints, "not today" | • Prices, stock and outcomes come from the backend, never the LLM • Read-back must be *heard in full*; a barge-in voids it • Do-not-call honoured at once | **96.3%** (large) of valid simulated calls passed, **0** hard-invariant violations [measured] · Fresh holdout 13/14 · 500+ automated tests · live orders in Hindi, English, Telugu |
+| • Confirms the shop before disclosing anything • "Your last Parachute order should have run out" • One cross-sell, at most two pitches, never re-offers after a no | • Code-mixed Hindi, English, Telugu; switches language • "आधा लीटर", "dozen", "10 boxes" (asks, never guesses) • Changes mid-order, complaints, "not today" | • Prices, stock and outcomes come from the backend, never the LLM • Read-back must be *heard in full*; a barge-in voids it • Do-not-call honoured at once | **96.3%** (large) of valid simulated calls passed, **0** hard-invariant violations [measured] · Fresh holdout 13/14 · 542 automated tests · live orders in Hindi, English, Telugu |
 
 **Footer:** Synthetic data · prototype | 1 / 5
 
@@ -80,11 +80,11 @@ Edit the text here. I will apply your changes to the HTML and rebuild the PDFs (
 | Turn detection | Silero VAD + Smart Turn v3 (1.2 s fallback) | The default 3 s fallback made p95 3.9 s; now p95 2.77 s end-to-end over 31 live turns [live] |
 | Conversation logic | Framework-free agent core (no LangGraph) | One source of truth; testable without audio; ADR-002 |
 | Recommendations | Explainable rules (days of cover, caps, MOQ, stock, adjacency) | History is one summary row per SKU: rules beat ML here, and every suggestion has a reason (ADR-013) |
-| Data & ops | Postgres 17, FastAPI dashboard, pytest (496+ tests), simulator harness | Transactions, idempotency, concurrency control; LLM-played retailers checked against the database |
+| Data & ops | Postgres 17, FastAPI dashboard, pytest (542 tests), simulator harness | Transactions, idempotency, concurrency control; LLM-played retailers checked against the database |
 
 **Footer:** Evidence: docs/spikes/phase0-report.md · docs/eval/ · docs/eval/voice-live/results.md | 3 / 5
 
-> Note: slide 1 says "500+ automated tests" and this slide says "496+". I will set both to the final suite's count.
+> Both slides now say 542, the final suite count.
 
 ### Slide 4: Key integrations
 
