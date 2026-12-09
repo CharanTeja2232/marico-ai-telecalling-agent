@@ -77,7 +77,7 @@ Start Postgres on port 5433. This creates the `salesagent`, `salesagent_test` an
 docker compose up -d
 ```
 
-Load the workbook. Place `Marico_Synthetic_Data.xlsx` in the repository root or in `data/`, then:
+Load the workbook (`Marico_Synthetic_Data.xlsx`, synthetic challenge data, included in the repository root):
 
 ```bash
 .venv/bin/python -m salesagent.db.ingest --reseed --report docs/data-quality.md
