@@ -79,9 +79,59 @@ def _replace(results: list[dict], prefix: str, new: dict | None) -> list[dict]:
     return kept + ([new] if new else [])
 
 
+def record_from_saved(r: dict, products: dict, stock0: dict, unavailable: set) -> checks.Record:
+    """A Record rebuilt from a run that saved its events (evaluator v2 onwards): exact for every
+    event-based check. Database-only facts (callbacks, cases, flags) stay with the saved results."""
+    confirms = [e for e in r["events"] if e["type"] == "tool" and e["payload"]["name"] == "confirm_order"
+                and e["payload"]["result"].get("ok")]
+    orders = []
+    for e, o in zip(confirms, r.get("orders", []), strict=False):
+        items = [{"sku": s, "qty": q, "unit_price": float(products[s]["price"]),
+                  "line_value": float(products[s]["price"]) * q} for s, q in o["items"].items()]
+        orders.append({"order_id": e["payload"]["result"]["order_id"],
+                       "cart_version": e["payload"]["args"]["cart_version"], "value": o["value"],
+                       "confirmation_text": o["confirmation_text"], "language": "", "items": items})
+    full = {k: {**p, "mrp": 0} for k, p in products.items()}
+    return checks.Record(session_id=None, outcome=r.get("outcome"), state={}, events=r["events"], orders=orders,
+                         callbacks=[], cases=[], dnc=False, suppressed=False, products=full, stock0=stock0,
+                         unavailable=unavailable)
+
+
+def rescore_exact(r: dict, products: dict, stock0: dict, unavailable: set) -> dict:
+    out = json.loads(json.dumps(r))
+    rec = record_from_saved(r, products, stock0, unavailable)
+    variant = BY_ID[r["scenario"]].variant(r["language"])
+    recomputed = (checks._confirmed_after_readback(rec), checks._explicit_yes(rec), checks._no_false_order_claim(rec),
+                  checks._no_false_acknowledgement(rec))
+    fresh = {c.name.split()[0]: vars(c) for c in recomputed}
+    out["hard"] = sorted([c for c in r["hard"] if c["name"].split()[0] not in fresh] + list(fresh.values()),
+                         key=lambda c: int(c["name"].split()[0][1:]))
+    view = checks.to_view(rec)
+    scen = out["checks"]
+    if variant.expect.get("oos_shown"):
+        sku = variant.expect["oos_shown"]
+        scen = _replace(_replace(scen, "the system reported", None), "a tool reported", None)
+        scen.append({"name": f"the system reported {sku} out of stock", "ok": v2.oos_shown(view, sku), "detail": ""})
+    if variant.expect.get("outcome"):
+        want = variant.expect["outcome"]
+        scen = _replace(scen, "outcome in", {"name": f"outcome in {sorted(want)}", "ok": r["outcome"] in want,
+                                             "detail": f"outcome {r['outcome']}"})
+    p = v2.pitching(view, checks.MAX_PROACTIVE_PITCHES)
+    scen = _replace(scen, "P no pushy", {"name": "P no pushy pitching", "ok": v2.pitching_ok(p),
+                                         "detail": f"pitched {p['pitched']}; re-offered after a no {p['repitched']}; "
+                                                   f"offered after a general rejection {p['after_close']}"})
+    out["checks"] = scen
+    out["metrics"]["pitching"] = p
+    out["passed"] = all(c["ok"] for c in out["hard"] + out["checks"])
+    out["rescored"] = "exact"
+    return out
+
+
 def rescore(r: dict, products: dict, stock: dict, retailers: dict, unavailable: dict) -> dict:
     if r.get("error") or r["scenario"] == "preflight":
         return r
+    if r.get("events"):
+        return rescore_exact(r, products, stock[retailers[r["retailer"]]], unavailable[r["retailer"]])
     out = json.loads(json.dumps(r))  # deep copy
     view = view_of(r, products, stock[retailers[r["retailer"]]], unavailable[r["retailer"]])
     variant = BY_ID[r["scenario"]].variant(r["language"])
