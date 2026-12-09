@@ -126,7 +126,7 @@ def render(folder: Path) -> str:
     w("| Check | Calls failing |")
     w("|---|---|")
     fails = Counter(c["name"] for r in ok_runs for c in r["hard"] + r["checks"] if not c["ok"])
-    hard_names = sorted({c["name"] for r in ok_runs for c in r["hard"]})
+    hard_names = sorted({c["name"] for r in ok_runs for c in r["hard"]}, key=lambda n: int(n.split()[0][1:]))
     for name in hard_names:
         w(f"| {name} | {fails.get(name, 0)} |")
     for name, n in sorted(fails.items(), key=lambda x: -x[1]):
