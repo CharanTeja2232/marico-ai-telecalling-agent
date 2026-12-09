@@ -571,3 +571,97 @@ def test_no_need_to_call_again_without_an_offer_is_not_an_opt_out(factory, rules
     c.handle(reply)
     assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "CALLBACK_DECLINED"
     assert c.state.outcome == "DECLINED"
+
+
+# =========================================================================== D3 across sentences (final suite A10)
+
+
+def _guard(factory, rules, text, *, pitched=(), declined=(), named=(), closed=False):
+    """The guard on one agent utterance, given what the call has tracked so far."""
+    c = start(factory, rules, ScriptedLLM(*IDENTITY))
+    c.handle("हाँ जी")
+    st = c.state
+    st.pitched, st.declined, st.retailer_named = list(pitched), list(declined), list(named)
+    st.flags["pitch_closed"] = closed
+    return c, c._guard_offers(text)
+
+
+def test_cs11_third_product_named_before_the_question_is_removed(factory, rules):
+    text = ("समझ गया। Parachute Coconut Oil 200 ml अभी खत्म है, पिछला ऑर्डर 35 दिन पहले आया था। "
+            "क्या आप इसके 12 पीस लेना चाहेंगे?")
+    _, out = _guard(factory, rules, text, pitched=["Saffola Gold", "Saffola Oats"],
+                    declined=["Saffola Gold", "Saffola Oats"])
+    assert out == "समझ गया।"
+
+
+def test_cs14_second_offer_allowed_third_removed(factory, rules):
+    second = ("ठीक है, Saffola Gold अभी नहीं लेते। फिर Saffola Active 1 litre भी काफी समय हो गया है, पिछली बार 18 दिन "
+              "पहले मँगवाया था। वहाँ लगभग 4 पीस की ज़रूरत होगी। क्या लें?")
+    _, out = _guard(factory, rules, second, pitched=["Saffola Gold"], declined=["Saffola Gold"])
+    assert out == second  # within the cap of two
+    third = ("ठीक है, Saffola Active भी नहीं लेते। Parachute Coconut Oil 500 ml पिछली बार 23 दिन पहले मँगवाया था। "
+             "वहाँ लगभग 10 पीस की ज़रूरत हो सकती है। क्या भेज दूँ?")
+    _, out = _guard(factory, rules, third, pitched=["Saffola Gold", "Saffola Active"],
+                    declined=["Saffola Gold", "Saffola Active"])
+    assert out == "ठीक है, Saffola Active भी नहीं लेते।"
+
+
+def test_s4_another_pack_of_a_declined_product_is_removed(factory, rules):
+    _, out = _guard(factory, rules, "Okay. Will you like to take Parachute Coconut Oil 200 ml?",
+                    pitched=["Parachute Coconut Oil"], declined=["Parachute Coconut Oil"])
+    assert out == "Okay."
+
+
+def test_cs07_reoffer_after_no_is_removed_but_the_acknowledgement_stays(factory, rules):
+    text = ("Yes, I have added 12 pieces of Saffola Oats 1 kg, total 3360 rupees. "
+            "But how many pieces of Parachute Coconut Oil 500 ml should we take?")
+    _, out = _guard(factory, rules, text, pitched=["Parachute Coconut Oil"], declined=["Parachute Coconut Oil"],
+                    named=["Saffola Oats"])
+    assert out == "Yes, I have added 12 pieces of Saffola Oats 1 kg, total 3360 rupees."
+
+
+@pytest.mark.parametrize("text, kwargs", [
+    ("Parachute 500 ml के 4 पीस जोड़ दिए हैं। क्या और कुछ चाहिए?", {"named": ["Parachute Coconut Oil"],
+                                                                 "pitched": ["Saffola Gold", "Saffola Oats"]}),
+    ("पिछली बार आपने Saffola Gold लिया था। और कुछ चाहिए?", {"pitched": ["Saffola Gold", "Saffola Oats"],
+                                                         "declined": ["Saffola Gold"]}),  # generic question
+    ("आपका मतलब Parachute Advansed Jasmine 200 ml है या Parachute Advansed Aloe Vera 200 ml?",
+     {"pitched": ["Saffola Gold", "Saffola Oats"], "closed": True}),  # a clarification, even after the cap
+    ("Saffola Gold 5 litre 31 दिन पहले लिया था। क्या 6 पैक भेज दूँ?", {}),  # the first suggestion
+])
+def test_acknowledgements_generic_questions_and_clarifications_are_kept(factory, rules, text, kwargs):
+    _, out = _guard(factory, rules, text, **kwargs)
+    assert out == text
+
+
+def test_cross_sentence_offer_is_removed_in_a_live_turn(factory, rules):
+    """End to end through Conversation: the guard event is recorded and the offer is not spoken."""
+    llm = ScriptedLLM(call(("confirm_identity", {"status": "confirmed"})),
+                      say("Saffola Gold 5 litre 31 दिन पहले लिया था, 6 पैक भेज दूँ?"),
+                      say("ठीक है। Saffola Oats 1 kg 40 दिन पहले लिया था, 6 पीस भेज दूँ?"),
+                      say("समझ गया। Parachute Coconut Oil 200 ml अभी खत्म है। क्या आप इसके 12 पीस लेंगे?"))
+    c = start(factory, rules, llm)
+    c.handle("हाँ जी")
+    c.handle("नहीं, Saffola Gold नहीं चाहिए")
+    out = c.handle("नहीं, oats भी नहीं चाहिए")
+    assert spoken(out) == "समझ गया।"
+    assert any(r["kind"] == "pitch" for e in events(factory, c, "guard") for r in e["removed"])
+
+
+def test_hx5_te_replay_from_the_saved_run_is_no_longer_a_do_not_call(factory, rules):
+    """Regression replay of the fresh-holdout failure HX5/te (runs/2026-12-09-final-holdout2): the same
+    retailer (R053), the same retailer lines and the same tool calls the real LLM made. Before the
+    fix this recorded a permanent do-not-call. This is a regression test of a known case, not an
+    unseen test; the holdout result (13/14) stands as measured."""
+    llm = ScriptedLLM(
+        call(("confirm_identity", {"status": "confirmed"})), say("సరే, చెప్పండి."),
+        call(("set_do_not_call", {"reason": "Retailer said no need to call back, happy to receive regular calls"}),
+             ("end_call", {"outcome": "DO_NOT_CALL"})),
+        call(("end_call", {"outcome": "DECLINED"})))
+    c = start(factory, rules, llm, retailer="R053")
+    c.handle("అవును, ఇది City Traders, హైదరాబాద్. నేను మాట్లాడుతున్నాను.")
+    c.handle("లేదు, నాకు ఈరోజు ఏమీ అవసరం లేదు. మళ్ళీ కాల్ చేయాల్సిన అవసరం లేదు, మీ మామూలు కాల్స్ వస్తే సంతోషంగా తీసుకుంటాను.")
+    assert tool_results(factory, c, "set_do_not_call")[0]["error"] == "CALLBACK_DECLINED"
+    assert c.state.outcome == "DECLINED"
+    with factory() as s:
+        assert not s.get(m.RetailerPreference, "R053").do_not_call

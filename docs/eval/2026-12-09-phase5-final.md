@@ -75,3 +75,15 @@ At Sarvam's docs prices the total is about ₹17–28. The re-scores made no cal
 1. **Pitch guard per utterance** (A10 residual above): small and deterministic. It needs your go-ahead, because Phase 5 is closed on the measured version.
 2. **The language rewrite p95 of 2.26 s** matters for voice latency. It is measured again in Phase 6 (plan, item 9).
 3. **Templates on the first turn follow the session language,** so an English speaker can hear one Hindi confirmation before the policy switches (HX4/en). Phase 6, item 9.
+
+## After the exit (before Phase 6), approved by the user
+
+Phase 5 was closed on the measured version above; nothing in this section changes those numbers.
+
+- **Pitch guard across sentences (A10):** fixed in `conversation._guard_offers`.
+  - A question now offers the product named just before it, unless it is a generic "anything else?".
+  - A re-offer of a declined product, an offer after a general rejection, and a new product past the cap are removed.
+  - Acknowledgements ("Saffola Gold नहीं लेते"), generic questions and either/or clarifications are kept.
+  - Verified by 9 regression tests built from the exact agent sentences of CS07/en#1, CS11/hi#2, CS14/hi#3 and S4/en#3, plus negatives.
+- **HX5 fix:** verified by a replay of the saved HX5/te call (same retailer, lines and tool calls) and by the hi/en/te paraphrase tests. This is a regression test of a known case; the fresh holdout result remains 13/14 as measured.
+- **Suite:** 416 passing.

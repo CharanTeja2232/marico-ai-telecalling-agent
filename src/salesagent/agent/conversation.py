@@ -220,7 +220,7 @@ class Conversation:
         st = self.state
         for template in said or []:  # full run CS06: the LLM repeated the complaint acknowledgement word for word
             text = (text or "").replace(template, " ").strip()
-        text = self._drop_pitches_over_cap(text)
+        text = self._guard_offers(text)
         recorded = {"order"} if st.order_id else set()
         if st.callback_at or st.flags.get("human_request"):
             recorded.add("callback")
@@ -231,24 +231,52 @@ class Conversation:
             self._event("guard", {"removed": [{"kind": k, "text": s} for k, s in removed]})
         return self._in_session_language(text), removed
 
-    def _drop_pitches_over_cap(self, text: str) -> str:
-        """D3 enforced on what is spoken, not only on what the prompt shows: once the cap is reached (or
-        the retailer turned everything down), a question offering a product the retailer hasn't named is
-        removed (full run CS14/en#3: a third product offered from the catalogue). Either/or
-        clarifications are kept."""
+    _SENTENCE = re.compile(r"[^.!?।॥\n]+[.!?।॥]?")
+    _EITHER_OR = re.compile(r"(?<!\S)(या|or|ya|లేదా)(?!\S)", re.I)
+    # A question offers the product named just before it ("Parachute 200 ml खत्म है। क्या आप इसके 12 पीस
+    # लेंगे?", "... क्या भेज दूँ?"; final suite CS11/hi#2, CS14/hi#3) unless it is a generic "anything else?".
+    _NEGATED = re.compile(r"नहीं|नही|\bnot\b|\bno\b|n't|వద్దు|లేదు|కాదు", re.I)
+    _GENERIC = re.compile(r"और कुछ|कुछ और|aur kuch|kuch aur|anything else|something else|ఇంకా ఏమైనా|ఇంకేమైనా|ఇంకేమి",
+                          re.I)
+
+    def _guard_offers(self, text: str) -> str:
+        """D3 enforced on what is spoken, tracked across sentences. An offer is a question about a product
+        the agent brought up, named in the question itself or in the sentences just before it (unless
+        the question is a generic "anything else?"). It is removed (from the sentence that introduced the product to the
+        question) when it re-offers a product the retailer turned down, when the retailer has turned
+        everything down, or when it would be a new product past the cap. Acknowledgements, generic
+        questions ("anything else?") and either/or clarifications are kept."""
         st = self.state
-        if not text or not (st.flags.get("pitch_closed")
-                            or len(st.pitched) >= self.rules.conversation.max_proactive_pitches):
+        if not text:
             return text
-        known = set(st.retailer_named) | self._names_in_cart() | set(st.pitched)
-        kept = []
-        for sentence in re.findall(r"[^.!?।॥\n]+[.!?।॥]?", text):
-            new = mentioned_products(sentence) - known
-            if new and "?" in sentence and not (len(mentioned_products(sentence)) >= 2
-                                                and re.search(r"(?<!\S)(या|or|ya|లేదా)(?!\S)", sentence, re.I)):
-                self._event("guard", {"removed": [{"kind": "pitch", "text": sentence.strip()}]})
+        theirs = set(st.retailer_named) | self._names_in_cart()
+        declined, closed = set(st.declined), bool(st.flags.get("pitch_closed"))
+        cap, pitched = self.rules.conversation.max_proactive_pitches, list(st.pitched)
+        sentences = [m.group() for m in self._SENTENCE.finditer(text)]
+        drop: set[int] = set()
+        introduced: dict[str, int] = {}  # product -> sentence index where this utterance first named it
+        for i, sentence in enumerate(sentences):
+            named = mentioned_products(sentence) - theirs
+            if "?" not in sentence and self._NEGATED.search(sentence):
+                continue  # "ठीक है, Saffola Gold नहीं लेते" acknowledges a no; it offers nothing
+            for name in named:
+                introduced.setdefault(name, i)
+            if "?" not in sentence:
                 continue
-            kept.append(sentence)
+            if len(mentioned_products(sentence)) >= 2 and self._EITHER_OR.search(sentence):
+                introduced.clear()  # "Jasmine or Aloe Vera?" clarifies the retailer's own request
+                continue
+            offered = named or (set() if self._GENERIC.search(sentence) else set(introduced))
+            blocked = {p for p in offered if p in declined or closed or (p not in pitched and len(pitched) >= cap)}
+            if blocked:
+                first = min(introduced.get(p, i) for p in blocked)
+                drop.update(range(first, i + 1))
+                self._event("guard", {"removed": [{"kind": "pitch", "text": " ".join(
+                    s.strip() for s in sentences[first:i + 1])}]})
+            else:
+                pitched += [p for p in offered if p not in pitched]
+            introduced.clear()
+        kept = [s for i, s in enumerate(sentences) if i not in drop]
         return re.sub(r"\s+", " ", "".join(kept)).strip()
 
     def _in_session_language(self, text: str) -> str:
