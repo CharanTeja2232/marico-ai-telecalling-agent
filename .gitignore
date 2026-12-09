@@ -8,3 +8,7 @@ spikes/phase0/out/
 .ruff_cache/
 # Live call recordings (large; kept locally as a demo fallback)
 docs/eval/voice-live/recordings/
+
+# Challenge brief (Marico document) and the CSV export stay local
+Marico_Candidate_Challenge*.pdf
+Marico_Synthetic_Data(Call_Scenarios).csv
