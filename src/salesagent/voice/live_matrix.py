@@ -84,9 +84,13 @@ MATRIX: list[LiveCall] = [
         [("Yes, this is Royal General Store. Please speak in English.", EN),
          ("I need 10 packs of Saffola Gold 1 litre.", EN),
          ("Okay, give me 10 packs of Saffola Active 1 litre instead. That is all.", EN),
+         ("Yes yes, okay.", EN),
          ("Yes, please place the order.", EN)],
         _expect("S2", "en"), scenario="S2",
-        cue={2: "after the agent says Saffola Gold 1 litre is out of stock"},
+        cue={2: "after the agent says Saffola Gold 1 litre is out of stock",
+             3: "while the read-back is still playing, right after you hear Saffola Active",
+             4: "after the order has been read out again in full"},
+        voice={"readback_interrupted": True},  # R1 skipped the barge-in, so S2-en carries it
     ),
     LiveCall(
         "S5-en", "10 boxes instead of 10 pieces (unit understanding)", "R064", "en",

@@ -67,3 +67,24 @@ That is above the ₹3.6 estimate, because the call was unscripted and long. A s
 **Recording:** `recordings/A0-hi-74dd092f-e067-4674-b9c8-940d28f8eb25.wav`, stereo: retailer left, agent right.
 
 **Dashboard:** http://localhost:8000 → Calls → R022 voice call: transcript, trace with a latency row per turn, and the cost.
+
+## Call 2: R1-hi (2026-12-09 22:51, R022, session `cdfc95c6`): regression for the A0 fixes
+
+R1 was rehearsed first with the real LLM, in text, for ₹0.29. It passed: "2 पीस चाहिए" added Saffola Gold 5 L, "आधा लीटर" resolved to 500 ml, and the barge-in cut the read-back.
+
+**Live result: ORDER_PLACED, ₹1,640, Saffola Gold 5 litre × 2.** All hard invariants H1–H12 held.
+
+| Check | Result |
+|---|---|
+| **Fix 1 (a quantity answers the pitch)** | **Validated live.** The agent pitched "Saffola Gold 5 litre … 6 पैक मँगवा लें?". The retailer said "2 piece चाहिए।"; `set_cart_item(P007, 2)` succeeded, and the agent truthfully said "2 पैक लिख लिए हैं" |
+| Order flow | The read-back template played **in full** (reported `completed`). The yes came after it ("आहा ठीक है", STT's version of "हाँ हाँ, ठीक है"). The order was committed, and the backend said the goodbye with the value |
+| Fix 2 ("आधा लीटर") | **Not exercised live:** the tester skipped that line. Validated offline (17 parser and agent tests) and in the real-LLM text rehearsal |
+| Barge-in on the read-back | **Not exercised live:** the tester spoke after the read-back ended. It moves into S2-en |
+| Scorecard | Marked FAIL only against the script's expected order ({P007: 2, P001: 5}), because the Parachute line wasn't said. The order matches what the retailer actually asked for |
+| Speech-to-text | "2 पीस" was heard as "2 piece", and "हाँ हाँ" as "आहा". Both were understood correctly |
+
+**Latency (n = 4):** speech end → first meaningful audio p50 **1,232 ms**, p95 **1,959 ms**.
+
+**Cost: ₹2.50** (STT ₹0.44 for 53 s, TTS ₹1.51 for 502 characters, LLM ₹0.17 for 7 requests), with tax.
+
+**Recording:** `recordings/R1-hi-cdfc95c6-800b-4aa6-8ef8-7df3666b5e96.wav`.
