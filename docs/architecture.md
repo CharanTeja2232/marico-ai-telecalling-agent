@@ -10,7 +10,7 @@ How the system fits together and how a call flows through it. Schema, tool contr
   - Phase 2's domain services (`src/salesagent/domain/`) and the mock OMS (`src/salesagent/api/oms_mock.py`)
   - Phase 3's recommendation rules, call briefs and day scheduler (`src/salesagent/recommend/`)
   - Phase 4's agent core in text mode (`src/salesagent/agent/`): stages, 10 tools, prompts, templates, confirmation checks, language policy, LLM adapter, `Conversation`, CLI
-  - Phase 5's scenario harness (`src/salesagent/eval/`): personas, LLM-played retailer, database checks, runner, report. Built and piloted; the full evaluation run is pending.
+  - Phase 5's scenario harness (`src/salesagent/eval/`): personas, LLM-played retailer, database checks, runner, report. Built; baseline evaluated (2026-12-09) and fixes proposed, pending review.
 - **Designed, not built:** everything else below.
 
 ## 1. Components

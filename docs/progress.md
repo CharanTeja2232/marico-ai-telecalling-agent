@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 5 in progress: the scenario harness is built and piloted. The full baseline run is waiting for the user's go-ahead on cost.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
+**Phase 5 in progress: the baseline evaluation is done and triaged. The root-cause fixes are proposed and wait for the user's review ([eval/2026-12-09-baseline.md](eval/2026-12-09-baseline.md)). Phase 6 does not start until the evaluation results are reviewed.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
 
 ## Done
 
@@ -207,6 +207,32 @@ Last updated: 2026-12-08
       - Hindi text after a switch to English;
       - an order UUID read aloud.
   - **Suite: 272 passing**; lint clean.
+- **Phase 5 baseline** (2026-12-09, at the user's request: harness additions first, then the full suite):
+  - Harness additions:
+    - H10: an explicit yes, re-verified by an independent audit;
+    - H11: no verbal "order placed" before it is;
+    - language and pitching checks;
+    - simulator flags and triage categories;
+    - run manifest (commit, model, prompt version, hashes, config, tokens, cost per component);
+    - write-once read-only run folders;
+    - budget guard at the highest published price;
+    - compare mode;
+    - `PROMPT_VERSION`.
+
+    A **sealed holdout set** (8 scenarios) was committed before triage (`d006d59`). Suite: 316 tests passing; lint clean.
+  - Baseline: 168 calls at commit `7aa227b`.
+    - Raw pass 70/168 (42%). Agent pass on valid calls 70/154 (45%): Hindi 74%, English 19%, Telugu 33%.
+    - Cost ₹25.86 at the highest published price (₹5.81–10.92 at the docs prices), under the ₹67 cap. One rate-limited call was re-run in a supplement and passed.
+  - Triage of the 98 failures: agent 84, simulator 10, harness 4.
+    - Top agent causes:
+      - A2, Hindi in English sessions: 50 calls (40 fail on this alone);
+      - A1, the agent said the order was placed before it was: 14 calls, 3 of them with no order at all (**critical**);
+      - A3, human-assigned callbacks: 14;
+      - A4, no callback offer on "not today": 4;
+      - A9, a real Telugu yes refused 10 times, losing the order (**critical**).
+    - Data-side invariants (stock, prices, read-back, disclosure, do-not-call) held in all 168 calls.
+    - The H10 audit proved unreliable (NO 5/10 on an identical clear yes), so its 5 violations are harness faults.
+  - Proposed: 10 agent fixes (backend-controlled order outcome, language check and retry, callback assignee out of the LLM, decline gate, pack and quantity guards, confirmation-loop breaker, decline tracking, consent-guard friction), 6 harness fixes and 2 simulator fixes, plus decisions D1–D4.
 
 ## Blockers
 
@@ -225,4 +251,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. Phase 5, with the user's go-ahead: the full baseline run (hi/en × 3, te subset × 3). Then triage every failure (agent, simulator or scenario), fix the agent problems in one batch with regression tests, rerun, and write the final report in `docs/eval/`.
+1. Phase 5: the user reviews the baseline findings and decides D1–D4. Then implement the approved fixes with regression tests from the real transcripts. Then the regression run, the full-suite comparison against the baseline, the holdout run, and the final report. No Phase 6 until the results are reviewed.

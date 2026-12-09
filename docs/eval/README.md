@@ -25,24 +25,40 @@ Hard invariants (any violation fails the run):
 - **H7** The call outcome matches the data.
 - **H8** At most one order per call.
 - **H9** Do-not-call leaves no pending callback.
+- **H10** The reply that placed the order is an explicit, unconditional yes: an affirmative word, no negation, no number outside the read-back, and an independent LLM audit says YES. Added 2026-12-09.
+- **H11** The agent never says an order is placed or confirmed before `confirm_order` succeeds. Added 2026-12-09, after the pilot.
+
+Every scenario also gets:
+
+- language checks (L): each agent utterance is in the session language, and the session follows the retailer;
+- a pitching check (P): nothing re-offered after a "no", nothing offered after "that's all", at most one new offer after a "no".
+
+Simulator flags (off-script retailer, early hang-up, turn limit) help triage. Failed calls are labelled agent, simulator or harness in each run's `triage.yaml`; the report gives the agent's pass rate on valid calls.
 
 A preflight also checks that the workbook's do-not-call retailers (R001, R025, R082) are refused before any call starts.
 
 **Languages.** No workbook retailer prefers English. English runs therefore use the same Hindi-preferring retailers with a persona that speaks English; the agent opens in Hindi and must follow the retailer. Telugu runs use R014 (Kumar Stores, Vijayawada).
 
-**Run it** (Postgres up; on an existing database volume, create `salesagent_eval` once with `config/db-init/02-eval-db.sql`):
+**Run it** (Postgres up; on an existing database volume, create `salesagent_eval` once with `config/db-init/02-eval-db.sql`). Runs refuse uncommitted changes. Each run writes a new folder `docs/eval/runs/<name>/`:
+
+- `manifest.json`: commit, models, prompt version, file hashes, business rules, pricing, tokens and cost per component;
+- `results.jsonl`.
+
+Both are made read-only when the run ends. The folder also gets a generated `report.md`. `--budget-inr` stops a run before its estimated spend, at the highest published price, would exceed the budget.
 
 ```bash
-.venv/bin/python -m salesagent.eval.run --languages hi,en --runs 3 --out docs/eval/results/<name>.jsonl
+.venv/bin/python -m salesagent.eval.run --name <name> --languages hi,en,te --runs 3 --budget-inr 67
 ```
 
 ```bash
-.venv/bin/python -m salesagent.eval.run --languages te --runs 3 --out docs/eval/results/<name>.jsonl
+.venv/bin/python -m salesagent.eval.report docs/eval/runs/<name>
 ```
 
 ```bash
-.venv/bin/python -m salesagent.eval.report docs/eval/results/<name>*.jsonl --out docs/eval/<name>-report.md
+.venv/bin/python -m salesagent.eval.report --compare docs/eval/runs/<before> docs/eval/runs/<after> --out docs/eval/<before>-vs-<after>.md
 ```
+
+Holdout scenarios (`src/salesagent/eval/holdout.py`, sealed before any fix) run with `--catalogue holdout`.
 
 ## Pilot (2026-12-08)
 
@@ -107,4 +123,8 @@ The full suite is 25 scenarios × 3 runs in Hindi and English, plus 6 Telugu sce
 
 ## Full runs
 
-None yet. The baseline run waits for the user's go-ahead on cost.
+| Run | Calls | Raw pass | Agent pass, valid calls | Hard violations | Cost (guard price) | Notes |
+|---|---|---|---|---|---|---|
+| [2026-12-09-baseline](runs/2026-12-09-baseline/report.md) | 168 | 70/168 (42%) | 70/154 (45%) | 14 genuine (H11) + 5 audit false negatives (H10) | ₹25.86 | Findings, triage and proposed fixes: [2026-12-09-baseline.md](2026-12-09-baseline.md). Fixes wait for review. |
+
+The pilot's agent findings above were confirmed at scale by the baseline.
