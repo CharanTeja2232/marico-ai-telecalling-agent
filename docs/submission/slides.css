@@ -1,0 +1,33 @@
+@page { size: 13.333in 7.5in; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Helvetica Neue", Helvetica, Arial, "Kohinoor Devanagari", "Kohinoor Telugu", sans-serif;
+       color: #14213d; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide { width: 13.333in; height: 7.5in; padding: 0.45in 0.6in 0.4in; position: relative; overflow: hidden;
+         page-break-after: always; break-after: page; background: #fff; }
+.slide:last-child { page-break-after: auto; break-after: auto; }
+.slide h1 { font-size: 30pt; margin: 0 0 4pt; color: #0b2545; letter-spacing: -0.3pt; }
+.slide .kicker { font-size: 11pt; text-transform: uppercase; letter-spacing: 1.2pt; color: #c1121f; font-weight: 600; margin-bottom: 6pt; }
+.slide .lede { font-size: 14pt; color: #3d4a5c; margin: 0 0 14pt; max-width: 11.5in; }
+.foot { position: absolute; bottom: 0.18in; left: 0.6in; right: 0.6in; font-size: 8.5pt; color: #8a94a6;
+        display: flex; justify-content: space-between; border-top: 1px solid #e4e7ec; padding-top: 5pt; }
+.cols { display: grid; gap: 16pt; }
+.c2 { grid-template-columns: 1fr 1fr; } .c3 { grid-template-columns: 1fr 1fr 1fr; } .c4 { grid-template-columns: repeat(4, 1fr); }
+.card { border: 1px solid #dfe3ea; border-radius: 10px; padding: 11pt 13pt; background: #f8fafc; }
+.card h3 { margin: 0 0 6pt; font-size: 13pt; color: #0b2545; }
+.card p, .card li { font-size: 10.8pt; line-height: 1.38; color: #2b3443; margin: 0 0 3pt; }
+.card ul { margin: 0; padding-left: 15pt; }
+.big { font-size: 26pt; font-weight: 700; color: #0b5cad; line-height: 1.1; }
+.small { font-size: 9.5pt; color: #667085; }
+table { border-collapse: collapse; width: 100%; font-size: 10.5pt; }
+th, td { text-align: left; padding: 5pt 7pt; border-bottom: 1px solid #e4e7ec; vertical-align: top; }
+th { background: #0b2545; color: #fff; font-weight: 600; }
+.tag { display: inline-block; font-size: 8.5pt; padding: 1pt 6pt; border-radius: 8pt; margin-left: 4pt; vertical-align: middle; }
+.built { background: #d1fadf; color: #05603a; } .prop { background: #fef0c7; color: #93370d; } .meas { background: #e0eaff; color: #1d3f8f; }
+/* architecture diagram */
+.flow { display: flex; align-items: stretch; gap: 0; margin: 6pt 0 12pt; }
+.box { flex: 1; border-radius: 9px; padding: 9pt 10pt; font-size: 10.5pt; line-height: 1.32; color: #fff; }
+.box b { display: block; font-size: 12pt; margin-bottom: 3pt; }
+.arrow { width: 26pt; display: flex; align-items: center; justify-content: center; color: #8a94a6; font-size: 18pt; }
+.b1 { background: #3a506b; } .b2 { background: #1c7293; } .b3 { background: #0b5cad; } .b4 { background: #0b2545; } .b5 { background: #5c677d; }
+.band { margin-top: 10pt; border-radius: 9px; background: #eef4ff; border: 1px solid #c7d7fe; padding: 8pt 12pt; font-size: 10.8pt; color: #1d2939; }

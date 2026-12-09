@@ -8,6 +8,16 @@ This page maps every requirement in the challenge brief (`Marico_Candidate_Chall
 - **Live**: shown in a real voice call (`docs/eval/voice-live/`).
 - **Proposed**: designed, not built.
 
+## Submission package (submission guidelines)
+
+| Asked for | File |
+|---|---|
+| Solution presentation (PDF/PPT, max 5 slides): architecture, technology stack, key integrations | [docs/submission/solution-presentation.pdf](../submission/solution-presentation.pdf), 5 slides |
+| Scalability approach (2–3 slides): pilot to 5 lakh retailers across geographies and languages | [docs/submission/scalability.pdf](../submission/scalability.pdf), 3 slides |
+| GitHub repository with the working prototype and source code | This repository; setup in [README](../../README.md) |
+
+The slides are HTML in `docs/submission/`, rebuilt with `python3 docs/submission/build_slides.py` (headless Chrome).
+
 ## Deliverables (brief §5)
 
 | Deliverable | Where |

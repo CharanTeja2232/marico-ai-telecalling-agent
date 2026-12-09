@@ -12,7 +12,7 @@ A working prototype of an AI voice agent that phones General Trade (kirana) reta
 
 Built for Marico's *AI-Powered General Trade Telecalling* build challenge. All data is synthetic.
 
-**Submission index:** [docs/delivery/README.md](docs/delivery/README.md) has deliverables A–E and a requirement-by-requirement cross-check. **Demo walkthrough:** [docs/delivery/demo.md](docs/delivery/demo.md).
+**Slides:** [solution presentation (5 slides)](docs/submission/solution-presentation.pdf) · [scalability approach (3 slides)](docs/submission/scalability.pdf). **Submission index:** [docs/delivery/README.md](docs/delivery/README.md) has deliverables A–E and a requirement-by-requirement cross-check. **Demo walkthrough:** [docs/delivery/demo.md](docs/delivery/demo.md).
 
 ## Results
 
