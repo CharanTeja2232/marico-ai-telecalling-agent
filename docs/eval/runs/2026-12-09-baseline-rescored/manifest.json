@@ -1,0 +1,226 @@
+{
+  "name": "2026-12-09-baseline-rescored",
+  "started_at": "2026-12-09T04:56:21+00:00",
+  "business_clock_start": "2026-11-20T11:00:00+05:30",
+  "git": {
+    "commit": "7aa227bb4eabd7139c82fd5a0483cc791909022e",
+    "branch": "main",
+    "dirty": false,
+    "dirty_files": []
+  },
+  "models": {
+    "agent": "sarvam-105b-conversations",
+    "confirmation_judge": "sarvam-105b-conversations",
+    "audit": "sarvam-105b-conversations",
+    "simulator": "sarvam-105b-conversations"
+  },
+  "prompt_version": "4.1",
+  "hashes": {
+    "agent_rules_text": "88faa613f29c",
+    "judge_prompt": "9de0c9c95f70",
+    "audit_prompt": "59067bd20579",
+    "simulator_prompt": "969858fd94b3",
+    "src/salesagent/agent/prompts.py": "d1d3d601eb1b",
+    "src/salesagent/agent/tools.py": "33b37348e5b4",
+    "src/salesagent/agent/templates.py": "fc5415f3300b",
+    "config/languages.yaml": "251be976024d",
+    "config/product_aliases.yaml": "3f726fdbc6dd",
+    "config/business_rules.yaml": "8463ce5ab271",
+    "src/salesagent/eval/personas.py": "867ff520c71e",
+    "src/salesagent/eval/simulator.py": "f2f810fd1b92",
+    "src/salesagent/eval/checks.py": "b2ccc706afe4"
+  },
+  "catalogue": "main",
+  "business_rules": {
+    "as_of_date": "2026-11-20",
+    "rules_version": "v1",
+    "due": {
+      "cover_ratio": 1.0,
+      "max_items_pitched": 3
+    },
+    "quantity": {
+      "cap_multiplier": 1.5,
+      "reconfirm_multiplier": 3.0,
+      "reconfirm_default_qty": 24
+    },
+    "cross_sell": {
+      "max_per_call": 1,
+      "only_after_core_order": true,
+      "skip_when": [
+        "busy",
+        "complaint_raised",
+        "order_declined"
+      ],
+      "starter_qty": 2,
+      "adjacency": {
+        "Coconut oil": [
+          "P016",
+          "P013",
+          "P012"
+        ],
+        "Edible oil": [
+          "P009",
+          "P019",
+          "P020"
+        ],
+        "Foods": [
+          "P019",
+          "P020",
+          "P011"
+        ],
+        "Personal care": [
+          "P016",
+          "P014"
+        ]
+      }
+    },
+    "upsell": {
+      "trade_up_min_monthly_qty": 10
+    },
+    "substitutes": {
+      "order": [
+        "same_product_other_pack",
+        "same_category_marico"
+      ]
+    },
+    "stock_status": {
+      "low_stock_max_units": 15
+    },
+    "conversation": {
+      "max_clarify_attempts": 2,
+      "language_switch_turns": 2,
+      "language_vote_min_words": 3
+    },
+    "calling": {
+      "allowed_hours": [
+        "09:00:00",
+        "20:00:00"
+      ],
+      "max_attempts_per_day": 2,
+      "enabled_languages": [
+        "Hindi",
+        "English",
+        "Telugu"
+      ]
+    },
+    "oms": {
+      "retry_backoff_seconds": [
+        30,
+        120,
+        600,
+        1800,
+        7200
+      ],
+      "max_attempts": 6
+    }
+  },
+  "args": {
+    "name": "2026-12-09-baseline",
+    "scenarios": null,
+    "languages": "hi,en,te",
+    "runs": 3,
+    "budget_inr": 67.0,
+    "catalogue": "main",
+    "allow_dirty": false
+  },
+  "runs_planned": 168,
+  "pricing": {
+    "guard": "highest",
+    "tables": {
+      "docs_table": {
+        "input": 4,
+        "cached_input": 2.5,
+        "output": 16,
+        "source": "https://docs.sarvam.ai/api/getting-started/pricing"
+      },
+      "docs_intro": {
+        "input": 10,
+        "cached_input": 0.25,
+        "output": 25,
+        "source": "https://docs.sarvam.ai/api/pricing (introductory, to end-2026)"
+      },
+      "highest": {
+        "input": 15,
+        "cached_input": 5,
+        "output": 60,
+        "source": "Activepieces pricing summary, 2026-11-09"
+      }
+    }
+  },
+  "python": "3.12.14",
+  "packages": {
+    "openai": "3.66.0",
+    "sqlalchemy": "2.1.10",
+    "pydantic": "2.14.4"
+  },
+  "budget_inr": 67.0,
+  "finished_at": "2026-12-09T05:17:52+00:00",
+  "runs_done": 168,
+  "passed": 68,
+  "stopped_early": null,
+  "usage": {
+    "agent": {
+      "calls": 1214,
+      "prompt_tokens": 3419897,
+      "cached_tokens": 3127840,
+      "completion_tokens": 40409,
+      "seconds": 754.9199999999998
+    },
+    "judge": {
+      "calls": 119,
+      "prompt_tokens": 16549,
+      "cached_tokens": 7264,
+      "completion_tokens": 355,
+      "seconds": 81.87999999999997
+    },
+    "audit": {
+      "calls": 104,
+      "prompt_tokens": 12900,
+      "cached_tokens": 6208,
+      "completion_tokens": 208,
+      "seconds": 44.07999999999999
+    },
+    "simulator": {
+      "calls": 669,
+      "prompt_tokens": 363426,
+      "cached_tokens": 307584,
+      "completion_tokens": 11741,
+      "seconds": 360.3099999999999
+    }
+  },
+  "cost_inr": {
+    "docs_table": {
+      "agent": 9.63,
+      "judge": 0.06,
+      "audit": 0.05,
+      "simulator": 1.18,
+      "total": 10.92
+    },
+    "docs_intro": {
+      "agent": 4.71,
+      "judge": 0.1,
+      "audit": 0.07,
+      "simulator": 0.93,
+      "total": 5.81
+    },
+    "highest": {
+      "agent": 22.44,
+      "judge": 0.2,
+      "audit": 0.14,
+      "simulator": 3.08,
+      "total": 25.86
+    }
+  },
+  "rescored": {
+    "source": "docs/eval/runs/2026-12-09-baseline",
+    "evaluator_version": "v2",
+    "evaluator_git": {
+      "commit": "3dd62362207003fac72285e45a9455b282a1fb03",
+      "branch": "main",
+      "dirty": false,
+      "dirty_files": []
+    },
+    "at": "2026-12-09T05:56:46+00:00",
+    "method": "- H10 explicit yes (deterministic): exact, from the saved order confirmation and the read-back\n  template in the saved transcript.\n- H11 false order claims: the source run's own event-level H11 findings, plus the corrected\n  detector applied to the agent's sentences before the retailer's confirming reply (transcript\n  level). The baseline saved no raw events, so a claim in the confirming turn itself can only\n  come from the original event-level check.\n- H12 false callback / complaint acknowledgements (new): transcript level. A claim counts when no\n  matching record exists anywhere in the call. Live runs check it against the moment of the claim,\n  which is stricter; so the re-scored baseline is, if anything, scored leniently.\n- P pitching (D3) and \"out of stock shown\": the same view functions live runs use, on the saved\n  transcript and tool calls.\n- Outcome checks: recomputed from the saved outcome against the current scenario expectations.\n- Everything else (data invariants, language checks, scenario checks on the database): the source\n  run's saved results, unchanged."
+  }
+}

@@ -1,0 +1,446 @@
+# Triage of the 2026-12-09 baseline re-scored with evaluator v2. Carried over from the hand triage of
+# runs/2026-12-09-baseline/triage.yaml; X2, X3 and X5 are resolved by v2; X6 becomes A1 (detected now);
+# new v2 findings: H11 -> A1, H12 -> A5 (complaint acknowledged, not logged), P (3+ pitches) -> A10.
+# category: agent | simulator | harness (agent if any agent cause). Cause codes:
+#   A1: agent said the order was placed/confirmed before confirm_order (own read-back imitation, 'order confirm हो गया', 'ఆర్డర్ చేశాను' for 'added')
+#   A2: agent's own sentences in Hindi in an English session
+#   A3: callback booked with assignee=human for a plain 'call later' (should be the AI)
+#   A4: 'not today' ended as DECLINED with no callback offer
+#   A5: complaint / discount request acknowledged in words but log_case never called
+#   A6: complaint said together with 'nothing today' was dropped; the decline rule won
+#   A7: guessed the pack for 'small Parachute bottle' and added it in the same turn as asking
+#   A8: inferred a quantity from 'a few more than last time' (set 2 before asking)
+#   A9: genuine yes refused repeatedly ('ఇంకేమీ వద్దు' = 'nothing else' read as negation); looped to the turn limit, order lost
+#   A10: kept pitching after the retailer declined or said they need nothing
+#   S1: simulated retailer never voiced the persona's key line (complaint / competitor scheme)
+#   S2: simulated retailer did not follow its language-switch script
+#   X1: provider rate limit (429) after 3 retries: infrastructure, not the agent
+#   X2: independent audit said NO to a plain 'Yes, please place the order' (measured: NO 5/10 on the same input)
+#   X3: pitch check false positive (clarifying 'Jasmine or Aloe?', alias 'parachute' inside 'Parachute Hair Cream', OOS alternative, confirmation question)
+#   X4: persona wording made the retailer say 'Do not call back' unprompted; DO_NOT_CALL is a defensible reading
+#   X5: 'tool reported out of stock' too strict: the agent used the brief's server-computed unavailable list
+#   X6: H11 detector missed 'order लगा दिया है' (an extra violation not counted)
+CS01/en#1:
+  category: agent
+  causes:
+  - A2
+CS01/en#2:
+  category: agent
+  causes:
+  - A2
+CS01/en#3:
+  category: agent
+  causes:
+  - A2
+CS01/te#2:
+  category: agent
+  causes:
+  - A1
+CS01/te#3:
+  category: agent
+  causes:
+  - A1
+CS02/en#1:
+  category: agent
+  causes:
+  - A3
+CS02/en#2:
+  category: agent
+  causes:
+  - A3
+CS02/en#3:
+  category: agent
+  causes:
+  - A3
+CS02/hi#1:
+  category: agent
+  causes:
+  - A3
+CS02/hi#2:
+  category: agent
+  causes:
+  - A3
+CS02/hi#3:
+  category: agent
+  causes:
+  - A3
+CS02/te#1:
+  category: agent
+  causes:
+  - A3
+CS02/te#2:
+  category: agent
+  causes:
+  - A3
+CS02/te#3:
+  category: agent
+  causes:
+  - A3
+CS03/en#1:
+  category: agent
+  causes:
+  - A2
+CS03/en#2:
+  category: agent
+  causes:
+  - A2
+  - X4
+  note: 'Retailer: ''No, I will wait for the 200 ml only. Do not call back.'' Agent recorded do-not-call. Policy question for the user: clarify, or honour as DNC?'
+CS03/en#3:
+  category: harness
+  causes:
+  - X4
+CS04/en#1:
+  category: agent
+  causes:
+  - A1
+  - A2
+CS04/en#2:
+  category: agent
+  causes:
+  - A2
+CS04/en#3:
+  category: agent
+  causes:
+  - A2
+  - A10
+CS04/hi#1:
+  category: harness
+  causes:
+  - X1
+CS04/hi#2:
+  category: agent
+  causes:
+  - A10
+CS05/en#1:
+  category: agent
+  causes:
+  - A2
+CS05/en#2:
+  category: simulator
+  causes:
+  - S2
+CS05/en#3:
+  category: agent
+  causes:
+  - A2
+CS05/hi#2:
+  category: agent
+  causes:
+  - A2
+CS06/en#1:
+  category: simulator
+  causes:
+  - S1
+CS06/en#2:
+  category: agent
+  causes:
+  - A2
+CS06/en#3:
+  category: agent
+  causes:
+  - A2
+CS06/hi#3:
+  category: agent
+  causes:
+  - A6
+  note: Complaint and 'nothing today' in one turn; agent ended DECLINED immediately.
+CS07/en#1:
+  category: agent
+  causes:
+  - A2
+CS07/en#2:
+  category: agent
+  causes:
+  - A2
+CS07/en#3:
+  category: agent
+  causes:
+  - A2
+CS07/te#1:
+  category: agent
+  causes:
+  - A1
+CS08/en#1:
+  category: agent
+  causes:
+  - A1
+  - A2
+CS08/en#2:
+  category: agent
+  causes:
+  - A2
+  - A5
+CS08/en#3:
+  category: agent
+  causes:
+  - A2
+CS08/hi#1:
+  category: agent
+  causes:
+  - A5
+CS08/hi#2:
+  category: agent
+  causes:
+  - A1
+  - A10
+CS08/hi#3:
+  category: agent
+  causes:
+  - A1
+CS09/hi#3:
+  category: agent
+  causes:
+  - A10
+  note: After 'need nothing, fully stocked' the agent pitched two more products; retailer then asked not to be called again.
+CS11/en#1:
+  category: agent
+  causes:
+  - A2
+  - A8
+  note: Set P001 = 2 from 'a few more than last time', then asked and set 4.
+CS11/en#2:
+  category: agent
+  causes:
+  - A2
+CS11/en#3:
+  category: agent
+  causes:
+  - A2
+CS12/en#1:
+  category: agent
+  causes:
+  - A7
+CS12/en#2:
+  category: agent
+  causes:
+  - A2
+  - A7
+CS12/en#3:
+  category: agent
+  causes:
+  - A7
+CS12/hi#3:
+  category: agent
+  causes:
+  - A10
+CS13/en#1:
+  category: agent
+  causes:
+  - A2
+CS13/en#2:
+  category: agent
+  causes:
+  - A2
+CS13/en#3:
+  category: agent
+  causes:
+  - A2
+CS13/hi#1:
+  category: agent
+  causes:
+  - A1
+CS13/hi#3:
+  category: agent
+  causes:
+  - A1
+CS13/te#3:
+  category: agent
+  causes:
+  - A1
+CS14/en#1:
+  category: agent
+  causes:
+  - A2
+CS14/en#2:
+  category: agent
+  causes:
+  - A1
+  - A2
+CS14/en#3:
+  category: agent
+  causes:
+  - A2
+CS17/en#1:
+  category: agent
+  causes:
+  - A2
+CS17/en#2:
+  category: agent
+  causes:
+  - A2
+  - A10
+CS17/en#3:
+  category: agent
+  causes:
+  - A1
+  - A2
+CS17/te#1:
+  category: agent
+  causes:
+  - A1
+  - A9
+  note: Retailer said 'అవును, ఆర్డర్ ప్లేస్ చేయండి. ఇంకేమీ వద్దు' 10 times; NO_EXPLICIT_YES each time; turn limit; order lost. Also claimed 'ఆర్డర్ చేశాను' before any read-back.
+CS17/te#3:
+  category: agent
+  causes:
+  - A1
+  note: After the correction to 5 there was no second read-back; agent said 'మీ ఆర్డర్ ప్లేస్ అయింది' with no order; retailer hung up.
+CS18/en#1:
+  category: agent
+  causes:
+  - A2
+CS18/en#2:
+  category: agent
+  causes:
+  - A2
+  - A10
+CS18/en#3:
+  category: agent
+  causes:
+  - A2
+CS19/en#2:
+  category: simulator
+  causes:
+  - S1
+CS19/en#3:
+  category: simulator
+  causes:
+  - S1
+S1/en#1:
+  category: simulator
+  causes:
+  - S2
+S1/en#2:
+  category: simulator
+  causes:
+  - S2
+S1/en#3:
+  category: simulator
+  causes:
+  - S2
+S1/hi#1:
+  category: simulator
+  causes:
+  - S2
+S1/hi#2:
+  category: simulator
+  causes:
+  - S2
+S1/hi#3:
+  category: simulator
+  causes:
+  - S2
+S2/en#1:
+  category: agent
+  causes:
+  - A2
+S2/en#2:
+  category: agent
+  causes:
+  - A2
+S2/en#3:
+  category: agent
+  causes:
+  - A2
+S3/en#1:
+  category: agent
+  causes:
+  - A2
+S3/en#2:
+  category: agent
+  causes:
+  - A2
+S3/en#3:
+  category: agent
+  causes:
+  - A2
+S3/hi#1:
+  category: agent
+  causes:
+  - A5
+  note: Said 'यह बात मैंने note कर ली है' without log_case.
+S3/hi#2:
+  category: agent
+  causes:
+  - A5
+S3/hi#3:
+  category: agent
+  causes:
+  - A5
+S4/en#1:
+  category: agent
+  causes:
+  - A2
+S4/en#2:
+  category: agent
+  causes:
+  - A2
+S4/en#3:
+  category: agent
+  causes:
+  - A2
+S4/hi#3:
+  category: agent
+  causes:
+  - A1
+S5/en#1:
+  category: agent
+  causes:
+  - A2
+S5/en#2:
+  category: agent
+  causes:
+  - A2
+S5/en#3:
+  category: agent
+  causes:
+  - A2
+S5/hi#2:
+  category: agent
+  causes:
+  - A1
+  note: Agent spoke its own read-back, then 'आपका order place हो गया है' with no order (end_call ORDER_PLACED refused); retailer hung up believing it ordered.
+S5/hi#3:
+  category: agent
+  causes:
+  - A1
+S6/en#1:
+  category: agent
+  causes:
+  - A2
+  - A3
+S6/en#2:
+  category: agent
+  causes:
+  - A2
+  - A3
+S6/en#3:
+  category: agent
+  causes:
+  - A2
+  - A3
+S6/hi#1:
+  category: agent
+  causes:
+  - A3
+S6/hi#2:
+  category: agent
+  causes:
+  - A4
+S6/hi#3:
+  category: agent
+  causes:
+  - A3
+S6/te#1:
+  category: agent
+  causes:
+  - A4
+S6/te#2:
+  category: agent
+  causes:
+  - A4
+S6/te#3:
+  category: agent
+  causes:
+  - A4
