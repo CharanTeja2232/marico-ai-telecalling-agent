@@ -1,17 +1,19 @@
 # Progress
 
-Last updated: 2026-12-09 (deadline mode)
+Last updated: 2026-12-09 (final audit; project frozen for submission)
 
 ## Current phase
 
-**Phase 6 (voice) in progress.** Approved 2026-12-09 with the bridge architecture (ADR-018). Everything that can be built and tested without paid speech is done.
+**All phases (0–8) complete. Submission-ready with disclosed limitations:** [submission/FINAL_AUDIT.md](submission/FINAL_AUDIT.md).
 
-Paid validation runs under a hard ₹40 cap: ₹45 of credit is left and ₹5 is kept as a buffer. The user approved the test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)) on 2026-12-09.
-
-- The real-LLM text rehearsal is done: 7 of 7 scripts pass, for ₹1.39.
-- A0, the bring-up call, is next. Its results go to the user before the other calls.
-
-Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)).
+- **Phase 6 (voice):** 5 paid calls plus text rehearsals, ₹21.40 of the ₹40 cap. 3 orders placed live (R1 Hindi, S2-en English, S4-te Telugu). Results: [eval/voice-live/results.md](eval/voice-live/results.md).
+- **Phase 7:** the FastAPI dashboard (ADR-019).
+- **Phase 8:** deliverables B–E in [delivery/](delivery/README.md), plus the submission decks: `submission/solution-presentation.pdf` (5 slides) and `submission/scalability.pdf` (3 slides).
+- **Final suite:** 542 passed. Clean clone, install and full suite verified (see the audit, §8).
+- **Final audit (2026-12-09):**
+  - live call cost reconciled: ₹4.75 speech + LLM against ₹3.32 modelled, so cost is now stated as ₹4.5–5.7 a call;
+  - study materials corrected to 80 workers.
+- **Open, by the user's decision only:** 1–2 paid calls would close the live gaps (read-back barge-in, "half litre"). 3 demo calls remain admissible under the reserve.
 
 ## Done
 
