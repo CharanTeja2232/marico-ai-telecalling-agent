@@ -4,9 +4,9 @@ replayed through text mode and through the voice pipeline with a fake STT and TT
 
 The replayed LLM gives back the agent's recorded tool calls and words in order, so the content is
 realistic: long Hindi, English and Telugu sentences, real read-backs, language switches,
-out-of-stock substitutes. A replay can drift from the original call (a guard that fired then may not
-fire on the already-cleaned text), but both paths get the same replay, so any difference is the
-voice path's.
+out-of-stock substitutes. Each replay is first checked to reproduce the recorded outcome and order
+(docs/eval/voice-live/replay-notes.md explains the two that drifted until the guard's removed text
+was put back); then text and voice must match exactly.
 """
 
 import json
@@ -34,13 +34,19 @@ class ReplayLLM:
     text back, so it never consumes a recorded step."""
 
     def __init__(self, events: list[dict]):
-        self.steps = []
+        self.steps, removed = [], []
         for e in events:
             p = e["payload"]
-            if e["type"] == "tool" and p["result"].get("error") != "SKIPPED":
+            if e["type"] == "guard":
+                # The recording keeps the text after the output guard cleaned it. Put back what the guard
+                # removed, so it fires again and asks for the same correction round in the same turn;
+                # without this, every later step lands one turn late (S1/en, S4/hi).
+                removed += [x["text"] for x in p["removed"]]
+            elif e["type"] == "tool" and p["result"].get("error") != "SKIPPED":
                 self.steps.append(LLMResponse(tool_calls=[ToolCall(f"r{e['seq']}", p["name"], p["args"])]))
             elif e["type"] == "agent" and p["source"] == "llm":
-                self.steps.append(LLMResponse(text=p["text"]))
+                self.steps.append(LLMResponse(text=" ".join([p["text"], *removed]).strip()))
+                removed = []
 
     def complete(self, messages, tools):
         if len(messages) == 1 and messages[0]["content"].startswith("Translate this reply"):
@@ -63,6 +69,9 @@ def test_a_recorded_call_says_and_does_the_same_in_voice(key, factory, rules, te
     text_spoken, text_conv = run_text(factory, rules, None, lines, retailer=r["retailer"],
                                       llm=ReplayLLM(r["events"]))
     text_db = snapshot(factory, text_conv)
+    # The replay reproduces the recorded call: same outcome and order lines as Phase 5 measured.
+    assert text_db["outcome"][1] == r["outcome"]
+    assert [dict(o[2]) for o in text_db["orders"]] == [o["items"] for o in r["orders"]]
     reseed(test_engine, rows)
     voice_spoken, voice_conv, bridge = run_voice(factory, rules, None, lines, retailer=r["retailer"],
                                                  llm=ReplayLLM(r["events"]), gap=0.45)

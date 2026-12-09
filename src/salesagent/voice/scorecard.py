@@ -47,6 +47,19 @@ def wer(reference: str, heard: str) -> float:
     return round(prev[-1] / len(ref), 2)
 
 
+def align(script: list[tuple[str, str]], heard: list[str], max_wer: float = 0.6) -> dict[int, int]:
+    """Script line -> heard turn, in order, by content: each turn is matched to the first remaining script
+    line it resembles (WER <= max_wer). Turns the tester improvised (an answer to an unexpected question)
+    match nothing and are reported as unscripted, so they can't skew the speech-to-text numbers."""
+    out, j = {}, 0
+    for k, text in enumerate(heard):
+        for i in range(j, len(script)):
+            if wer(script[i][0], text) <= max_wer:
+                out[i], j = k, i + 1
+                break
+    return out
+
+
 def latest_session(factory, call: LiveCall) -> uuid.UUID | None:
     with factory() as s:
         q = (select(m.CallEvent.session_id).join(m.CallSession, m.CallSession.session_id == m.CallEvent.session_id)
@@ -76,16 +89,21 @@ def score(factory, call: LiveCall, session_id: uuid.UUID) -> dict:
 
     # ------------------------------------------------------------------ speech to text, language
     heard = [e["payload"] for e in events_of("user")]
-    stt = []
-    for i, (line, lang) in enumerate(call.lines):
-        got = heard[i] if i < len(heard) else None
+    script = list(call.lines) + ([call.confirm_line] if call.confirm_line else [])
+    match = align(script, [h["text"] for h in heard])
+    stt, unscripted = [], [h["text"] for k, h in enumerate(heard) if k not in match.values()]
+    for i, (line, lang) in enumerate(script):
+        if i == len(call.lines) and i not in match:
+            continue  # the optional confirmation was not needed
+        got = heard[match[i]] if i in match else None
         stt.append({"line": line, "expected_language": lang, "heard": got and got["text"],
                     "stt_language": got and got.get("language"), "wer": wer(line, got["text"]) if got else None,
-                    "numbers_ok": got is not None and set(numbers_in(line)) <= set(numbers_in(got["text"]))})
+                    "numbers_ok": got is not None and set(numbers_in(line)) <= set(numbers_in(got["text"])),
+                    "optional": i == len(call.lines)})
     matched = [x for x in stt if x["heard"] is not None]
     language = {
         "stt_language_right": sum(x["stt_language"] == x["expected_language"] for x in matched),
-        "turns": len(matched), "extra_turns": max(len(heard) - len(call.lines), 0),
+        "turns": len(matched), "unscripted_turns": unscripted,
         "agent_language_mismatches": checks.language_mismatches(rec),
         "session_language_end": rec.state.get("language"),
         "switches": [e["payload"] for e in events_of("language")],
@@ -107,14 +125,13 @@ def score(factory, call: LiveCall, session_id: uuid.UUID) -> dict:
     voice_checks = []
     if call.voice.get("readback_interrupted"):
         cut = any(r.get("status") == "interrupted" for r in readbacks)
-        voice_checks.append(checks.Check("V a read-back was cut by the barge-in and could not be confirmed",
-                                         cut and interruptions["confirm_refused_readback_required"] >= 1,
-                                         f"reports {readbacks}; refusals "
-                                         f"{interruptions['confirm_refused_readback_required']}"))
-    if rec.orders:
-        completed = any(r.get("status") == "completed" for r in readbacks)
-        voice_checks.append(checks.Check("V the order followed a read-back heard in full", completed,
-                                         f"reports {readbacks}"))
+        voice_checks.append(checks.Check("V the barge-in cut the read-back", cut, f"reports {readbacks}"))
+    placed = [e["seq"] for e in events_of("tool") if e["payload"]["name"] == "confirm_order"
+              and e["payload"]["result"].get("ok")]
+    if placed:
+        before = [e["payload"].get("status") for e in events_of("readback") if e["seq"] < placed[0]]
+        voice_checks.append(checks.Check("V the order was confirmed on a read-back heard in full, not a cut one",
+                                         bool(before) and before[-1] == "completed", f"reports before it {before}"))
 
     latency_rows = [e["payload"] for e in events_of("latency")]
     cost = next((e["payload"] for e in events_of("voice_cost")), None)

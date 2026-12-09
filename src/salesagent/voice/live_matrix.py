@@ -7,7 +7,10 @@ deterministic checks score a live call as scored a simulated one. The scripts we
 through the voice pipeline before any paid call (tests/integration/test_voice_rehearsal.py).
 
 Stage directions (`cue`) say when to speak a line; the bring-up call's barge-in is spoken over the
-read-back on purpose.
+read-back on purpose. Calls that end in an order have one optional line (`confirm_line`): if, after
+the last scripted line, the agent reads the order back (or asks once more), the tester confirms once.
+The text rehearsal found why: the real LLM sometimes asks "shall I read it back?" before reading it,
+which costs one turn (S4-te), and an order needs a yes *after* a heard read-back.
 """
 
 from __future__ import annotations
@@ -30,12 +33,21 @@ class LiveCall:
     voice: dict = field(default_factory=dict)  # voice-only expectations
     switches: bool = False
 
+    @property
+    def confirm_line(self) -> tuple[str, str] | None:
+        """Said once, only if the agent reads the order back after the scripted lines run out."""
+        if not self.expect.get("order"):
+            return None
+        lang = self.lines[-1][1]
+        return CONFIRM[lang], lang
+
 
 def _expect(scenario: str, language: str, **extra) -> dict:
     return {**BY_ID[scenario].variant(language).expect, **extra}
 
 
 HI, EN, TE = "hi-IN", "en-IN", "te-IN"
+CONFIRM = {HI: "हाँ, प्लेस कर दीजिए।", EN: "Yes, please place the order.", TE: "అవును, ఆర్డర్ ప్లేస్ చేయండి."}
 
 MATRIX: list[LiveCall] = [
     LiveCall(

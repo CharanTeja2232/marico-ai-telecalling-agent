@@ -343,7 +343,7 @@ class VoiceBridge(FrameProcessor):
                     job.done.set_result(None)
 
     async def _run_turn(self, job: _Job) -> None:
-        if self._closed:
+        if self._closed or self.stop_reason:  # hung up, or closing on a spend limit: start nothing new
             return
         self._busy = True
         try:

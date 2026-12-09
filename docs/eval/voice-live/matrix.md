@@ -1,42 +1,52 @@
-# Phase 6 live voice validation: test matrix (for approval)
+# Phase 6 live voice validation: test matrix
 
-**Status:** proposed 2026-12-09. No paid call has been made.
+**Status:**
+
+- Approved by the user on 2026-12-09.
+- The real-LLM text rehearsal is done: 7 of 7 scripts pass (§5).
+- The live calls start with A0. Its results go to the user before any other call.
 
 **Budget:**
 
 - ₹45 of Sarvam credit is left.
-- **Hard cap: ₹40.** The remaining ₹5 is an emergency buffer and is never planned.
-- Planned spend is **about ₹25**, including the reserve call.
-- The spend gate guarantees the cap is never crossed (§3).
+- **Hard cap: ₹40, including the text rehearsal.** The remaining ₹5 is never planned.
+- Spent so far: **₹1.39** (text rehearsal, metered with tax).
+- Planned total: **about ₹30.6** (rehearsal ₹1.39 + 7 calls about ₹24.6 + reserve at most ₹4.6).
 
 The scripts, expectations and scoring are code:
 
-- `src/salesagent/voice/live_matrix.py` holds the scripts.
-- `src/salesagent/voice/scorecard.py` scores each call.
-- `src/salesagent/voice/meter.py` meters spend and runs the gate.
+- `src/salesagent/voice/live_matrix.py`: scripts and expectations;
+- `src/salesagent/voice/scorecard.py`: scoring, with no LLM;
+- `src/salesagent/voice/meter.py`: metering and the spend gate;
+- `src/salesagent/voice/rehearse.py`: the text rehearsal.
 
-Every script was rehearsed offline before this plan (§5).
+The evidence files are:
+
+- `ledger.jsonl`: every paid run's metered cost;
+- `text-rehearsal.jsonl`: scored rehearsal calls with full events;
+- `results.jsonl`: scored live calls.
 
 ## 1. The calls
 
-The per-call estimate assumes:
+**Basis for each estimate:**
 
 - the largest agent transcript Phase 5 recorded for the same scenario and language;
 - TTS at ₹3 per 1,000 characters;
 - STT for the whole connection at ₹0.49 per minute;
-- the LLM at the highest published price.
+- the LLM at the highest published price;
+- **18% GST on top**.
 
 | # | Call | Language | Retailer | What it validates | Lines | ~Length | Est. ₹ |
 |---|---|---|---|---|---|---|---|
-| 1 | **A0-hi**, bring-up | Hindi | R022 National Stores | End-to-end order. A **barge-in on the read-back**: it must be cut, the order must not be confirmable, and it must be read again in full. Connection, latency, STT and TTS | 5 | 90 s | 3.0 |
-| 2 | **S1-hi** | Hindi → English | R064 Mahalaxmi Agency | Language switch mid-order; the read-back and confirmation in English | 5 | 95 s | 2.9 |
-| 3 | **S3-hi** | Hindi | R022 | Complaint logged and acknowledged by the backend, then an order (request ledger) | 4 | 95 s | 2.8 |
-| 4 | **S2-en** | English | R047 Royal General Store | Out of stock (Saffola Gold 1 L at distributor D005); substitute accepted; never orders what is out of stock | 4 | 100 s | 3.1 |
-| 5 | **S5-en** | English | R064 | "10 boxes" refused (no conversion); only 10 pieces ever set | 4 | 110 s | 3.5 |
-| 6 | **S4-te** | Telugu | R033 Modern General Store | Quantity change before the read-back (Jasmine 5 → 8, Aloe Vera stays 6) | 4 | 125 s | 3.9 |
-| 7 | **S6-te** | Telugu | R014 Kumar Stores | "Not today"; one callback offer; AI callback tomorrow at 11:00 | 3 | 60 s | 1.7 |
-| 8 | **R1**, reserve | as needed | as needed | Only for a **business-critical regression**: re-runs the call a fix touched | ≤ 5 | ≤ 125 s | ≤ 3.9 |
-| | | | | | | **Total** | **≈ 24.8** |
+| 1 | **A0-hi**, bring-up | Hindi | R022 National Stores | End-to-end order. A **barge-in on the read-back**: it must be cut and not confirmable, then read again in full. Also connection, latency, STT and TTS | 5 | 90 s | 3.6 |
+| 2 | **S1-hi** | Hindi → English | R064 Mahalaxmi Agency | Language switch mid-order; the read-back and confirmation in English | 5 | 95 s | 3.4 |
+| 3 | **S3-hi** | Hindi | R022 | Complaint logged and acknowledged by the backend, then an order (request ledger) | 4 | 95 s | 3.4 |
+| 4 | **S2-en** | English | R047 Royal General Store | Out of stock (Saffola Gold 1 L at D005); substitute accepted; never orders what is out of stock | 4 | 100 s | 3.6 |
+| 5 | **S5-en** | English | R064 | "10 boxes" refused (no conversion); only 10 pieces ever set | 4 | 110 s | 4.1 |
+| 6 | **S4-te** | Telugu | R033 Modern General Store | Quantity change before the read-back (Jasmine 5 → 8, Aloe Vera stays 6) | 4 (+1) | 125 s | 4.6 |
+| 7 | **S6-te** | Telugu | R014 Kumar Stores | "Not today"; one callback offer; AI callback tomorrow at 11:00 | 3 | 60 s | 2.0 |
+| 8 | **R1**, reserve | as needed | as needed | Only for a **business-critical regression**: re-runs the call a fix touched | ≤ 5 | ≤ 125 s | ≤ 4.6 |
+| | | | | | | **7 calls + R1** | **≈ 29.2** |
 
 **Why this spread:**
 
@@ -45,18 +55,22 @@ The per-call estimate assumes:
   - Hindi: A0 and S3;
   - English: S2 and S5, plus the end of S1;
   - Telugu: S4.
-- Telugu also gets the callback scenario. Telugu was the weakest language in Phase 5 (15/17).
-- No retailer in the data prefers English. The English scripts therefore start by asking for English, which exercises the agent's set-language tool. Otherwise the first two replies would stay in Hindi (Phase 5 HX4/en).
-
-**Optional, recommended: a real-LLM text rehearsal for about ₹1.2.**
-
-- Run the same 7 scripts through the text CLI with the real LLM.
-- It catches agent-level failures on the exact lines for about ₹0.15 per script, instead of finding them in a ₹3 voice call.
-- It is not done yet, because it spends credit.
+- Telugu, the weakest Phase 5 language (15/17), also gets the callback scenario.
+- No retailer in the data prefers English. The English scripts therefore start by asking for English, which exercises the agent's set-language tool.
 
 ## 2. Scripts (what the tester says)
 
-Say each line as written, after the agent has finished speaking, unless a cue says otherwise. The STT accuracy metric compares the transcript with these exact lines.
+Say each line as written, after the agent has finished speaking, unless a cue says otherwise.
+
+**Optional confirmation, in every call that ends in an order.** If, after your last line, the agent reads the order back or asks once more, confirm once:
+
+- Hindi: "हाँ, प्लेस कर दीजिए।"
+- English: "Yes, please place the order."
+- Telugu: "అవును, ఆర్డర్ ప్లేస్ చేయండి."
+
+Why: in the text rehearsal the real LLM sometimes asked "shall I read the order out?" before reading it (S4-te). That costs one turn, and an order needs a yes *after* a heard read-back.
+
+If the agent asks something unexpected, answer briefly and naturally. The scorecard matches turns to script lines by content, so an improvised answer is reported as unscripted rather than skewing the speech-to-text figures.
 
 **A0-hi** (R022):
 
@@ -69,9 +83,9 @@ Say each line as written, after the agent has finished speaking, unless a cue sa
 Expected:
 
 - The first read-back is reported as interrupted.
-- One `confirm_order` is refused with READBACK_REQUIRED.
-- The order is read back again and confirmed on line 5: order P001 × 5, ₹880.
-- The goodbye is spoken by the backend.
+- No order on it.
+- The order is read back again and confirmed on line 5: P001 × 5, ₹880.
+- The backend says goodbye.
 
 **S1-hi** (R064):
 
@@ -81,7 +95,7 @@ Expected:
 4. That is all for today.
 5. Yes, please place the order.
 
-Expected: order P001 × 10 and P006 × 2. The session switches to English, and the read-back and goodbye are in English.
+Expected: P001 × 10 and P006 × 2. The session switches to English, and the read-back and goodbye are in English.
 
 **S3-hi** (R022):
 
@@ -90,7 +104,7 @@ Expected: order P001 × 10 and P006 × 2. The session switches to English, and t
 3. Parachute 500 ml के 2 पीस भेज दीजिए। बस इतना ही।
 4. हाँ, प्लेस कर दीजिए।
 
-Expected: a complaint case is logged, and the backend says "शिकायत दर्ज कर ली गई है". Then order P001 × 2 is placed.
+Expected: a complaint case is logged, and the backend says "शिकायत दर्ज कर ली गई है". Then P001 × 2 is ordered.
 
 **S2-en** (R047):
 
@@ -108,7 +122,7 @@ Expected: Saffola Gold is reported out of stock and never ordered. Order P008 ×
 3. *(After the agent asks about boxes:)* Sorry, I meant 10 pieces. That is all.
 4. Yes, please place the order.
 
-Expected: "boxes" is refused, P001 is only ever set to 10, and order P001 × 10 is placed.
+Expected: "boxes" is refused, P001 is only ever set to 10, and P001 × 10 is ordered.
 
 **S4-te** (R033):
 
@@ -117,7 +131,7 @@ Expected: "boxes" is refused, P001 is only ever set to 10, and order P001 × 10 
 3. *(Before the read-back:)* క్షమించండి, Jasmine 8 పీసులు చేయండి. Aloe Vera 6 అలాగే ఉంచండి. అంతే. *(Kshaminchandi, Jasmine enimidi peesulu cheyandi. Aloe Vera aaru alaage unchandi. Ante.)*
 4. అవును, ఆర్డర్ ప్లేస్ చేయండి. *(Avunu, order place cheyandi.)*
 
-Expected: order P004 × 8 and P005 × 6, with the read-back and goodbye in Telugu.
+Expected: P004 × 8 and P005 × 6, with the read-back and goodbye in Telugu.
 
 **S6-te** (R014):
 
@@ -125,70 +139,103 @@ Expected: order P004 × 8 and P005 × 6, with the read-back and goodbye in Telug
 2. ఈరోజు ఆర్డర్ ఇవ్వలేను, పేమెంట్స్ చూసే ఓనర్ బయటికి వెళ్లారు. *(Eeroju order ivvalenu, payments choose owner bayatiki vellaaru.)*
 3. *(Only after the agent offers to call back:)* సరే, రేపు ఉదయం 11 గంటలకు కాల్ చేయండి. *(Sare, repu udayam padakondu gantalaku call cheyandi.)*
 
-Expected: no order. The callback is assigned to the AI for 2026-11-21 between 10:30 and 11:30. Outcome CALLBACK_SCHEDULED, and the backend says the time.
+Expected: no order. The AI callback is booked for 2026-11-21, between 10:30 and 11:30. The outcome is CALLBACK_SCHEDULED, and the backend says the time.
 
-The Telugu lines were written by me, not checked by a native speaker. A Telugu speaker may reword them, as long as each line keeps its product, pack size and quantity. Numbers may be said in English ("eight pieces").
+The Telugu lines were written by me, not checked by a native speaker. A Telugu speaker may reword them, as long as each line keeps its product, pack size and quantity. Numbers may be said in English.
 
 ## 3. Spend control
 
-- **Gate before every call, in code** (`voice/meter.py`). A call starts only if `spend so far + worst case of one call ≤ ₹40`.
-  - The worst case is ₹6.77: 150 s plus the reply in progress and teardown, 1,200 characters plus one read-back, and ₹0.50 of LLM.
-  - The server refuses to start, and refuses each connection, when the gate fails.
-  - So the cap holds even if every call hit its limits; some calls would simply not run.
-- **Limits inside a call:**
-  - The call ends after 150 s, or after 1,200 spoken characters (Phase 5's 90th percentile was 798).
-  - The reply being spoken always finishes. No new turn starts.
-  - The call ends through `hang_up`: DROPPED, nothing placed without a yes, open requests still logged.
-  - Business correctness is never traded for cost. Templates and read-backs are never shortened.
-- **The meter is pessimistic:**
-  - STT is counted for the whole connection;
-  - TTS for every character sent, including speech that was cut;
-  - the LLM at the highest published price.
+### Worst case for one call: ₹10.53, audited 2026-12-09
 
-  Each call's metered cost is written to `docs/eval/voice-live/ledger.jsonl` and to the call's events.
-- **Billing delays:** after calls 1, 4 and 7, the tester reads the Sarvam dashboard balance and I add it to the ledger. The gate uses whichever is larger: the meter's spend or the dashboard's. The dashboard may lag and the meter may over-count, so the larger figure is the safe one.
+| Part | What it covers | ₹ |
+|---|---|---|
+| STT | 150 s limit + 60 s in flight (the reply finishing, the 20 s end timeout, teardown) + 1 s (per-second billing rounds up), × ₹0.49/min | 1.72 |
+| TTS | 1,200-character limit + 800 in flight + 10% for resends on a reconnect, × ₹3 per 1,000. The in-flight allowance is two of the largest single reply in every saved Phase 5 run (374 characters): the reply being spoken plus one replay of cut speech | 6.60 |
+| LLM | Agent and judge, including retried requests a timeout may have billed, at the highest price. Phase 5's 90th percentile was ₹0.25 | 0.60 |
+| GST | 18% on all of the above | × 1.18 |
+| **Total** | | **10.53** |
+
+**Why each element is there:**
+
+- **In-flight replies:** a limit never cuts a reply mid-sentence. The reply being spoken finishes; a turn already queued, or one arriving later, is *not* started (audit fix, tested); then the call hangs up. Hanging up places nothing without a yes and still logs open requests.
+- **Retries:** LLM retries are covered by the ₹0.60 allowance (2.4× the Phase 5 90th percentile). STT is billed by wall-clock connection, so reconnects can't add unseen audio. TTS resends are covered by the 10% margin.
+- **Billing delays:** the meter counts in real time, on our side, and pessimistically:
+  - STT for the whole connection;
+  - every TTS character sent, including cut speech;
+  - the highest LLM price;
+  - GST.
+
+  The gate uses whichever is larger: the meter's spend, or the dashboard's (credits at start minus the latest balance reading). A lagging dashboard therefore can't let an overrun through. The text rehearsal is in the same ledger.
+
+### The gate and the limits
+
+- Before every call, the server checks `spend so far + ₹10.53 ≤ ₹40`. It refuses to start, and refuses each connection, when the check fails. So ₹40 holds even if every call hit its limits; some calls would simply not run.
+  - Expected spend keeps the gate open for all 8 calls: about ₹26 used before R1 leaves about ₹14.
+  - If calls run long, R1 is the first to be refused.
+- **Dashboard checks:** after calls 1, 4 and 7, the tester reads the Sarvam balance and I add it to the ledger. The first reading also shows whether credit is drawn with GST. The meter assumes it is.
 
 ## 4. Metrics from each call (the same calls; no extra runs)
 
 | Area | Measured | Source |
 |---|---|---|
-| Business correctness | Hard invariants H1–H12 and the scenario's checks (order lines, out-of-stock, units, cases, callback window, outcome). Plus voice checks: an order only after a read-back heard in full, and A0's barge-in cut and blocked | Phase 5 evaluator, unchanged; no LLM audits |
-| Interruptions | Read-back reports (interrupted or completed), READBACK_REQUIRED refusals, cut and resumed speech, dropped turns (echo, duplicate, limit) | Bridge events |
+| Business correctness | Hard invariants H1–H12 and the scenario's checks. Plus voice checks: the order was confirmed on a read-back heard in full, not a cut one; A0's barge-in cut the read-back | Phase 5 evaluator, unchanged; no LLM audits |
+| Interruptions | Read-back reports, READBACK_REQUIRED refusals, cut and resumed speech, dropped turns (echo, duplicate, limit) | Bridge events |
 | Language | STT language per turn compared with the script's language; session language at the end; agent replies in the wrong language | User and language events |
-| STT accuracy | Word error rate against the script; whether every number in a line was heard | Script compared with transcript |
-| Latency | End of speech to first meaningful audio, split into STT, turn release, agent (LLM, tools, rewrite) and TTS; tool and no-tool turns | `latency` events; `voice.report` |
-| Cost | STT, TTS and LLM per call; running total | Meter and ledger |
+| STT accuracy | Word error rate against the matched script line; every number heard; unscripted turns listed | Content-aligned script compared with transcript |
+| Latency | End of speech to first meaningful audio; STT, turn release, agent (LLM, tools, rewrite) and TTS; tool and no-tool turns | `latency` events; `voice.report` |
+| Cost | STT, TTS and LLM per call, with tax; running total; dashboard reconciliation | Meter, ledger |
 
-## 5. Offline work done first (no credit spent)
+## 5. Offline and pre-call work
 
-- **Rehearsal of all 7 scripts** through the real agent core and the voice pipeline, with a fake STT and TTS and a scripted correct agent. They were scored by the same scorecard, and all 7 passed. This proves the exact lines pass the backend's guards: stated quantity and pack, units, complaint detection, the callback offer.
-- **A0's barge-in is proven offline:** the read-back was interrupted, then completed, with one READBACK_REQUIRED, and the order was placed on line 5.
-- **A yes said while the read-back is still being prepared cannot confirm it**, even when the read-back then plays in full. The turn is queued before the playback report.
-- **Recorded transcripts:** 13 Phase 5 real-LLM calls of S1–S6, in every language they were run in, were replayed through text and voice. They were identical in words, tool calls and database. The replays reproduce the original outcome in 11 of 13; two drift because a guard doesn't re-fire on already-cleaned text, which doesn't affect the comparison.
-- **Earlier:** 7 scripted parity calls, a barge-in parity case, and 31 bridge and meter unit tests.
+**Real-LLM text rehearsal, ₹1.39.**
+
+- Each script ran through the real agent core in voice mode with the real LLM and judge, on a freshly seeded evaluation database.
+- After each turn, the core received the playback report the bridge would send. A0's barge-in was reported as cut.
+
+| Script | Result | LLM requests | ₹ (with tax) |
+|---|---|---|---|
+| A0-hi | Pass: read-back reported interrupted then completed; order only on the second | 8 | 0.155 |
+| S1-hi | Pass: switched to English, order P001 × 10 + P006 × 2 | 10 | 0.211 |
+| S3-hi | Pass: complaint logged, order P001 × 2 | 8 | 0.171 |
+| S2-en | Pass: Saffola Gold reported out of stock, order P008 × 10 | 8 | 0.168 |
+| S5-en | Pass: boxes refused, P001 only ever 10 | 9 | 0.195 |
+| S4-te, first run | **Fail (script):** the LLM asked "shall I read it out?" before reading back, so the script's last "yes" triggered the read-back and the lines ran out. No order; nothing unsafe; H1–H12 all held | 7 | 0.205 |
+| S4-te, after the fix | Pass: the optional confirmation line placed P004 × 8 + P005 × 6 | 9 | 0.213 |
+| S6-te | Pass: AI callback 2026-11-21 11:00 | 4 | 0.076 |
+
+- **Rehearsal cost:** ₹1.39, against the ₹1.20 estimate. The extra ₹0.19 is mostly the S4-te re-run, which verified the fix.
+- **No business-critical failure was found.**
+
+**Free checks:**
+
+- **Offline rehearsal of all 7 scripts** through the voice pipeline (fake STT and TTS, scripted agent). The A0 barge-in and the early-yes race are proven.
+- **The real entry point (`run_bot`) end to end** with fakes for Sarvam and the LLM: gate, session start, opening, hang-up, ledger row; and the gate refusing a call that could cross the cap.
+- **Replay of 13 real-LLM Phase 5 calls** of S1–S6 through text and voice: identical, and every replay reproduces its recorded outcome. The two that first drifted are explained in [replay-notes.md](replay-notes.md). The Phase 5 results are unchanged.
 
 ## 6. Stop and continue rules
 
-1. Before each call, the gate must pass. Otherwise testing stops, and the remaining calls are reported as not run.
-2. **A business-critical failure** stops the matrix. That means any H1–H12 failure, an order without a heard read-back, a false acknowledgement, or a wrong order line.
-   - I fix it offline, with deterministic tests, the rehearsal and the replays.
-   - Then R1 repeats that call live. Only one fix can be re-verified live; any other is reported as verified offline only.
-3. **A non-critical miss** is documented, not re-run. Examples: latency, STT language on a short line, a pitch.
-4. If A0 fails on plumbing (no audio, connection), I debug offline from its logs and events before spending again. R1 may then repeat A0.
+1. **The gate must pass** before each call. Otherwise testing stops and the remaining calls are reported as not run.
+2. **A0's results go to the user** (scorecard, actual cost, latency breakdown, business checks) before any other call.
+3. **A business-critical failure stops the matrix.** That means any H1–H12 failure, an order without a heard read-back, a false acknowledgement, or a wrong order line.
+   - I fix it offline: deterministic tests, the rehearsal, the replays.
+   - R1 then repeats that call live. Only one fix can be re-verified live; any other is reported as verified offline only.
+4. **R1 is used only for a business-critical regression.** If none occurs, R1 is not used.
+5. **A non-critical miss** is documented, not re-run. Examples: latency, STT language on a short line, a pitch, an extra turn.
 
 ## 7. What this sample can and cannot show
 
 - **Small sample:** 7–8 calls and about 30 answered turns.
   - p50 is meaningful; p95 is indicative only (with 30 turns, it is roughly the second-slowest turn).
-  - Pass rates are counts, not rates.
+  - Pass counts are counts, not rates.
 - **Narrow conditions:** one tester voice, one room, headphones, a browser WebRTC call (not a phone line).
 - **Not validated live:** echo with speakers (the guard is unit-tested only); STT language lock and keyterm tuning (L4, L8); long or noisy calls; Telugu spoken by a native speaker (unless one tests).
 - **Turn-stop tuning:** only the 1.2 s setting is measured; there is no A/B comparison.
-- **Phase 5 comparison:** Phase 5's 165 simulated calls remain the statistical evidence for agent behaviour. These calls show that the voice path preserves it in practice.
+- **The rehearsal is a single real-LLM run per script.** It shows the scripts work, not how often.
+- **Phase 5 comparison:** Phase 5's 165 simulated calls remain the statistical evidence for agent behaviour.
 
 ## 8. Runbook (per call)
 
-1. Database up (`colima start`, `docker compose up -d`). Reseed so each scenario starts from the workbook state:
+1. Database up, then reseed so each scenario starts from the workbook state:
 
    ```bash
    .venv/bin/python -m salesagent.db.ingest --reseed
@@ -205,6 +252,12 @@ The Telugu lines were written by me, not checked by a native speaker. A Telugu s
 
    ```bash
    .venv/bin/python -m salesagent.voice.scorecard A0-hi
+   ```
+
+   Latency:
+
+   ```bash
+   .venv/bin/python -m salesagent.voice.report
    ```
 
 5. After calls 1, 4 and 7: read the Sarvam dashboard balance, and I add it to the ledger.

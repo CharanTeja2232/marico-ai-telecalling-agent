@@ -172,3 +172,39 @@ def test_a_fully_heard_read_back_still_places_the_order_quickly(factory, rules):
 def test_scripted_llm_steps_are_all_used():
     for call_id, steps in STEPS.items():
         assert all(isinstance(s, LLMResponse) for s in steps), call_id
+
+
+@pytest.mark.parametrize("call_id", ["A0-hi", "S6-te"])
+def test_the_paid_text_rehearsal_runner_works_offline(call_id, factory, rules):
+    """The runner the real-LLM rehearsal uses, driven by the scripted agent: it reports the barge-in's
+    read-back as cut and every other read-back as heard, and scores the call."""
+    from salesagent.agent.llm import MeteredClient
+    from salesagent.voice.rehearse import rehearse as text_rehearse
+    card = text_rehearse(BY_CALL[call_id], factory, MeteredClient(ScriptedLLM(*STEPS[call_id])), rules, Judge())
+    assert card["passed"], render(card)
+    if call_id == "A0-hi":
+        assert [r["status"] for r in card["interruptions"]["readback_reports"]] == ["interrupted", "completed"]
+
+
+def test_turns_are_matched_to_script_lines_by_content_not_position():
+    from salesagent.voice.scorecard import align
+    script = [("हाँ जी, बोलिए।", "hi-IN"), ("Parachute 500 ml के 2 पीस भेज दीजिए।", "hi-IN"),
+              ("हाँ, प्लेस कर दीजिए।", "hi-IN")]
+    heard = ["हाँ जी बोलिए", "जी, 500 ml वाला", "Parachute 500 ml के 2 पीस भेज दीजिए", "हाँ प्लेस कर दीजिए"]
+    assert align(script, heard) == {0: 0, 1: 2, 2: 3}  # the improvised answer matches no line
+
+
+def test_when_the_agent_asks_before_reading_back_the_optional_confirmation_completes_the_order(factory, rules):
+    """The real LLM's S4-te behaviour in the text rehearsal: after 'that's all' it asked 'shall I read the
+    order out?', so 'yes, place it' got the read-back and the script ran out. The optional line confirms."""
+    from salesagent.agent.llm import MeteredClient
+    from salesagent.voice.rehearse import rehearse as text_rehearse
+    steps = [ID, say("ధన్యవాదాలు. ఈరోజు ఏమి పంపమంటారు?"),
+             call(item("P004", 5, "piece", "Parachute Advansed Jasmine 200 ml 5 పీసులు")),
+             call(item("P005", 6, "piece", "Parachute Advansed Aloe Vera 200 ml 6 పీసులు")), say("సరే. ఇంకా ఏమైనా?"),
+             call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), say("ఆర్డర్ ఒకసారి చదివి వినిపించమంటారా?"),
+             RB, confirm(3)]
+    live = BY_CALL["S4-te"]
+    card = text_rehearse(live, factory, MeteredClient(ScriptedLLM(*steps)), rules, Judge())
+    assert card["passed"], render(card)
+    assert card["stt"][-1]["optional"] and card["stt"][-1]["heard"] == live.confirm_line[0]

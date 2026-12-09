@@ -1,10 +1,18 @@
 # Paid live voice validation (Phase 6), approved by the user 2026-12-09 with ₹45 of Sarvam credit left.
-# The meter is conservative: STT is billed for the whole connection, TTS for every character sent
-# (cut speech included), the LLM at the highest published price. The gate refuses a call unless the
-# spend so far plus the worst case for one more call stays within the cap.
+# Hard cap ₹40 including the real-LLM text rehearsal; the remaining ₹5 is never planned.
+#
+# The meter is pessimistic so billing delays can't hide an overrun: STT for the whole connection,
+# every TTS character sent (cut speech included), the LLM at the highest published price, and GST on
+# top (Sarvam's prices exclude it; whether credit is drawn with or without it is unconfirmed).
+# The gate refuses a call unless spend so far + the worst case for one more call stays within the cap.
 credits_at_start_inr: 45.0
-cap_inr: 40.0                      # the remaining ₹5 is the emergency buffer, never planned
+cap_inr: 40.0
 max_call_s: 150                    # the call ends (hang-up, nothing placed without a yes) after this long
 max_tts_chars: 1200                # ...or once this many characters have been spoken (Phase 5 p90: 798)
-llm_worst_case_inr: 0.5            # one call's agent + judge at the highest price (Phase 5 p90: 0.25)
+# What can still happen after a limit trips (the worst case includes it):
+in_flight_chars: 800               # the reply being spoken (largest one-turn reply in Phase 5: 374) + one replay
+in_flight_s: 60                    # that reply's playback, the 20 s end timeout, teardown
+tts_retry_margin: 0.10             # TTS characters possibly re-sent on a reconnect
+llm_worst_case_inr: 0.6            # one call's agent + judge incl. retried requests (Phase 5 p90: 0.25)
+tax_multiplier: 1.18               # GST, applied to every metered cost
 ledger: docs/eval/voice-live/ledger.jsonl

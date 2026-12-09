@@ -40,7 +40,11 @@ class Budget:
     cap_inr: float
     max_call_s: float
     max_tts_chars: int
+    in_flight_chars: int
+    in_flight_s: float
+    tts_retry_margin: float
     llm_worst_case_inr: float
+    tax_multiplier: float
     ledger: Path
 
 
@@ -52,17 +56,19 @@ def load_prices(path: Path = ROOT / "config" / "eval_pricing.yaml") -> Prices:
 
 def load_budget(path: Path = ROOT / "config" / "voice_budget.yaml") -> Budget:
     cfg = yaml.safe_load(path.read_text())
-    ledger = Path(cfg["ledger"])
-    return Budget(cfg["credits_at_start_inr"], cfg["cap_inr"], cfg["max_call_s"], cfg["max_tts_chars"],
-                  cfg["llm_worst_case_inr"], ledger if ledger.is_absolute() else ROOT / ledger)
+    ledger = Path(cfg.pop("ledger"))
+    return Budget(**cfg, ledger=ledger if ledger.is_absolute() else ROOT / ledger)
 
 
 def worst_case_call(prices: Prices, budget: Budget) -> float:
-    """The most one call can cost: the limits end it, but the reply being spoken still finishes
-    (never cut mid-sentence) and teardown takes a moment, so allow one read-back and 30 s more."""
-    stt = (budget.max_call_s + 30) / 60 * prices.stt_per_min
-    tts = (budget.max_tts_chars + 400) / 1000 * prices.tts_per_1k_chars
-    return round(stt + tts + budget.llm_worst_case_inr, 2)
+    """The most one call can cost, with tax. A limit ends the call, but what is already in flight still
+    runs: the reply being spoken finishes (never cut mid-sentence), one replay of cut speech, the end
+    timeout and teardown; TTS may re-send on a reconnect; LLM requests may be retried; STT is billed
+    per second, rounded up (+1 s)."""
+    stt = (budget.max_call_s + budget.in_flight_s + 1) / 60 * prices.stt_per_min
+    tts = (budget.max_tts_chars + budget.in_flight_chars) / 1000 * prices.tts_per_1k_chars \
+        * (1 + budget.tts_retry_margin)
+    return round((stt + tts + budget.llm_worst_case_inr) * budget.tax_multiplier, 2)
 
 
 class CallMeter:
@@ -101,11 +107,13 @@ class CallMeter:
         return {"calls": self.llm.calls if self.llm else 0, **u}
 
     def cost(self) -> dict:
-        stt = self.seconds() / 60 * self.prices.stt_per_min
+        """Parts before tax; the total with tax (what the gate counts)."""
+        stt = (self.seconds() + 1) / 60 * self.prices.stt_per_min if self.started is not None else 0.0
         tts = self.tts_chars / 1000 * self.prices.tts_per_1k_chars
         llm = cost_inr(self.usage(), self.prices.llm) if self.llm else 0.0
         return {"stt_inr": round(stt, 2), "tts_inr": round(tts, 2), "llm_inr": round(llm, 3),
-                "total_inr": round(stt + tts + llm, 2)}
+                "tax_multiplier": self.budget.tax_multiplier,
+                "total_inr": round((stt + tts + llm) * self.budget.tax_multiplier, 2)}
 
 
 # --------------------------------------------------------------------------- the ledger and the gate
@@ -126,7 +134,7 @@ def append_ledger(path: Path, row: dict) -> None:
 def spent(rows: list[dict], budget: Budget) -> dict:
     """Metered spend, and spend implied by the latest dashboard reading the user reported. The gate
     uses the larger: the dashboard may lag (billing delays), the meter may over-count."""
-    metered = round(sum(r["cost"]["total_inr"] for r in rows if r.get("type") == "call"), 2)
+    metered = round(sum(r["cost"]["total_inr"] for r in rows if "cost" in r), 2)  # calls and text rehearsals
     readings = [r for r in rows if r.get("type") == "dashboard"]
     dashboard = round(budget.credits_at_start_inr - readings[-1]["balance_inr"], 2) if readings else None
     return {"metered_inr": metered, "dashboard_inr": dashboard, "used_inr": max(metered, dashboard or 0.0)}

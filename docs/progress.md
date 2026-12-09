@@ -6,7 +6,10 @@ Last updated: 2026-12-09
 
 **Phase 6 (voice) in progress.** Approved 2026-12-09 with the bridge architecture (ADR-018). Everything that can be built and tested without paid speech is done.
 
-Paid validation is re-planned to a hard ₹40 cap: ₹45 of credit is left and ₹5 is kept as a buffer. The test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)) waits for the user's approval; no paid call has been made.
+Paid validation runs under a hard ₹40 cap: ₹45 of credit is left and ₹5 is kept as a buffer. The user approved the test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)) on 2026-12-09.
+
+- The real-LLM text rehearsal is done: 7 of 7 scripts pass, for ₹1.39.
+- A0, the bring-up call, is next. Its results go to the user before the other calls.
 
 Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)).
 
@@ -217,6 +220,15 @@ Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](ev
     - `voice/live_matrix.py` holds the scripts. `voice/scorecard.py` scores each call from the database with no LLM: H1–H12, scenario checks, voice checks, STT word error rate and numbers, STT language, interruptions, latency, cost.
     - Offline rehearsal: all 7 scripts pass through the core and the voice pipeline. The A0 barge-in is proven, and so is the early-yes race.
     - Recorded transcripts: 13 Phase 5 real-LLM calls of S1–S6 replay identically in text and voice.
+  - **After approval (2026-12-09):**
+    - **Worst case re-audited to ₹10.53 per call.** It now covers what is in flight (the reply finishing plus one replay; largest Phase 5 reply 374 characters), TTS resends, LLM retries, per-second rounding and 18% GST. The meter applies GST too.
+    - The audit found and fixed one gap: a turn queued before a limit tripped would still have run. Now it doesn't (tested).
+    - **Replay discrepancies documented** ([eval/voice-live/replay-notes.md](eval/voice-live/replay-notes.md)). S1/en and S4/hi drifted by one turn: the output guard's correction round didn't recur on already-cleaned text. The replay now puts back the removed text, and all 13 reproduce their recorded outcome. The Phase 5 files are unchanged.
+    - **Real-LLM text rehearsal, ₹1.39:** 7/7 pass.
+      - S4-te first failed on the script, not on safety: the LLM asked "shall I read it out?" first, and the lines ran out after the read-back.
+      - Fix: an optional confirmation line, plus scorecard alignment of turns to script lines by content. The re-run passed.
+      - No business-critical failure.
+    - **The real entry point (`run_bot`) runs end to end offline** with fakes for Sarvam and the LLM: gate, opening, hang-up, ledger row, and the gate refusing a call over the cap.
   - **Not measured yet (needs paid runs):**
     - all latency figures;
     - turn-stop tuning;
@@ -335,6 +347,6 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. The user approves the ₹40 test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)), and decides whether to spend about ₹1.2 on a real-LLM text rehearsal of the 7 scripts first.
-2. Call A0-hi (bring-up), score it, and reconcile with the dashboard balance. Then S1–S6, then the reserve only for a business-critical regression.
+1. Live call A0-hi (bring-up): the user speaks, I score it, and the user reads the dashboard balance. A0's results go to the user before the other calls.
+2. S1–S6, then R1 only for a business-critical regression.
 3. Write up the live results honestly, with the sample's limits, and close Phase 6.
