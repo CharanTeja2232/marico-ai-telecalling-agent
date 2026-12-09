@@ -1,0 +1,4 @@
+# Triage of regression R4 (post-full-run fixes). category: agent | simulator | harness.
+CS07/te#1: {category: simulator, causes: [S6], note: "Invented '12 pieces per box', then insisted '2 boxes, not 24 pieces' through two read-backs; the agent's confirmation check rightly refused 'yes, but not 24'; turn limit."}
+S1/hi#1: {category: simulator, causes: [S2], note: "Went back to Hindi from turn 3 despite its schedule; the agent followed the retailer as the language policy specifies."}
+CS19/en#2: {category: harness, causes: [X8], note: "Declining the callback offer the simulator said 'you do not need to call again'; by D1 'again' makes an opt-out explicit, so do-not-call was recorded. Policy edge raised for review."}
