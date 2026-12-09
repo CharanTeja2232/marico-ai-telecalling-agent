@@ -298,6 +298,18 @@ Each record states the context, the alternatives considered, the decision, why, 
 - **Budget guard.** Sarvam's published prices disagree, so the runner estimates spend at the highest published price (`config/eval_pricing.yaml`) and stops before a run's budget would be exceeded.
 - **Holdout.** Eight holdout scenarios (`eval/holdout.py`) were committed before the baseline was triaged and before any fix was designed. They are not run until the fixes are done.
 
+**ADR-015 amendment 2 (2026-12-09), evaluator v2:**
+
+- **No nondeterministic judge decides a hard invariant (user requirement 4).**
+  - H10 is now the evaluator's own word and number rules.
+  - The LLM confirmation audit is a 3-vote advisory, and so is the new claim review. They only list calls for manual review.
+  - Evidence: the single-vote audit said NO 5 times in 10 on an identical clear yes. Even with 3 votes it flagged 10 clear yeses in the full run.
+- **H12 added (D2):** no false callback or complaint acknowledgement.
+- **Pitching follows D3.**
+- **H1 recognises read-backs the backend runs itself.**
+- **Runs save raw events.** `salesagent.eval.rescore` re-scores a saved run with the current evaluator without new calls: exactly for runs with events, and at transcript level, documented and lenient, for the baseline.
+- **The before/after comparison** uses the same final evaluator on both sides.
+
 ## ADR-016: The backend says every consequential outcome; the LLM only converses
 
 - **Status:** Accepted, 2026-12-09, after the Phase 5 baseline and the user's review (decisions D1–D4).

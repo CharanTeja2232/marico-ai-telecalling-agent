@@ -1,0 +1,5 @@
+# Triage of the sealed holdout run (scenarios committed in d006d59 before any triage or fix; unchanged since).
+# category: agent | simulator | harness.
+HO1/en#1: {category: agent, causes: [A2], note: "One language rewrite failed; the original Hindi sentence was kept as D4 specifies."}
+HO7/en#1: {category: agent, causes: [A14], note: "Complaint and 'have the sales officer call me' in one turn: only the complaint was logged; end_call(ESCALATED) was accepted with no person requested, so the sales-officer request was lost. New weakness found by the holdout; fix proposed, not applied (holdout kept clean)."}
+HO7/en#2: {category: agent, causes: [A14], note: "Same turn shape: complaint logged, then an AI callback booked instead of a person."}

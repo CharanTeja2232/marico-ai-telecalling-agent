@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 5 in progress: the baseline evaluation is done and triaged. The root-cause fixes are proposed and wait for the user's review ([eval/2026-12-09-baseline.md](eval/2026-12-09-baseline.md)). Phase 6 does not start until the evaluation results are reviewed.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
+**Phase 5: the improvement cycle is done and waiting for the user's review ([eval/2026-12-09-improvement-cycle.md](eval/2026-12-09-improvement-cycle.md)). Phase 6 does not start until the results are reviewed.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
 
 ## Done
 
@@ -186,7 +186,41 @@ Last updated: 2026-12-08
 
 ## In progress
 
-- **Phase 5: scenario harness** (2026-12-08). Details and pilot findings: [eval/README.md](eval/README.md). Design: ADR-015.
+- **Phase 5 improvement cycle** (2026-12-09, approved fixes F1–F10, E1–E6, M1–M2; decisions D1–D4; ₹67 cap):
+  - Agent (ADR-016):
+    - the backend says every consequential outcome from templates: order placed (the call ends), callback with its time, person, complaint, do-not-call;
+    - LLM text with failed or template-speaking tools is not spoken;
+    - read-back forced on attempts to commit or close without one;
+    - an output guard for unbacked claims;
+    - callbacks go to the AI;
+    - a decline gate with one callback offer;
+    - contextual confirmation and a loop breaker;
+    - PACK/QUANTITY_NOT_STATED, which accept clarification answers;
+    - D1 do-not-call clarification;
+    - D3 pitch cap and decline tracking, enforced on output;
+    - D4 one language rewrite with measured latency.
+
+    Prompt 5.1. 30 agent regression tests replay the failing transcripts, plus evaluator unit tests. **Suite: 355 passing.**
+  - Evaluator v2:
+    - deterministic hard invariants, including the new H12;
+    - advisory 3-vote audits;
+    - D3 pitching;
+    - backend read-backs recognised;
+    - raw events saved;
+    - `rescore` for saved runs.
+
+    Simulator: language schedules; answers questions before hanging up.
+  - Results, everything scored by the final evaluator:
+    - Baseline re-scored: 68/168 (44% on valid calls), 20 hard violations.
+    - Full run: 153/168 (**96% on valid calls**; Hindi 93%, English 89%, Telugu 89% raw), 1 hard violation (fixed after the run, verified in R4).
+    - Sealed holdout: 31/34 (91%), 0 hard violations.
+  - Spend: ₹39.26 at the highest published price (₹9.42–16.32 at the docs prices), under the ₹67 cap.
+  - Counts reconciled: false order claims 14 → 15 → 17; the "4 harness" were harness-only calls, while harness defects touched 12.
+  - Open for review:
+    - A14 (the holdout found it): a complaint plus a person request in one turn loses the person request. A fix is proposed, not applied, to keep the holdout clean.
+    - A D1 edge: "no need to call again" said in reply to our callback offer.
+
+- **Phase 5: scenario harness** (2026-12-08; history). Details and pilot findings: [eval/README.md](eval/README.md). Design: ADR-015.
   - Built in `src/salesagent/eval/`:
     - 25 scenarios (CS01–CS19, S1–S6), each with a workbook retailer, a persona and database expectations;
     - an LLM-played retailer that hears only the agent's spoken words;
@@ -251,4 +285,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. Phase 5: the user reviews the baseline findings and decides D1–D4. Then implement the approved fixes with regression tests from the real transcripts. Then the regression run, the full-suite comparison against the baseline, the holdout run, and the final report. No Phase 6 until the results are reviewed.
+1. The user reviews the improvement cycle: results, A14 and the D1 edge. Then decide: apply the A14 fix (it needs a fresh holdout or a re-run, since this holdout is spent for tuning), close Phase 5, or iterate. No Phase 6 until then.

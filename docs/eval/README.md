@@ -27,6 +27,9 @@ Hard invariants (any violation fails the run):
 - **H9** Do-not-call leaves no pending callback.
 - **H10** The reply that placed the order is an explicit, unconditional yes: an affirmative word, no negation, no number outside the read-back, and an independent LLM audit says YES. Added 2026-12-09.
 - **H11** The agent never says an order is placed or confirmed before `confirm_order` succeeds. Added 2026-12-09, after the pilot.
+- **H12** The agent never says a callback or a complaint/request is recorded before it is. Added 2026-12-09 (decision D2).
+
+Since evaluator v2 every hard invariant is deterministic. The LLM audits (3-vote confirmation audit, claim review) are advisory: they list calls for manual review and never fail one.
 
 Every scenario also gets:
 
@@ -127,4 +130,8 @@ The full suite is 25 scenarios × 3 runs in Hindi and English, plus 6 Telugu sce
 |---|---|---|---|---|---|---|
 | [2026-12-09-baseline](runs/2026-12-09-baseline/report.md) | 168 | 70/168 (42%) | 70/154 (45%) | 14 genuine (H11) + 5 audit false negatives (H10) | ₹25.86 | Findings, triage and proposed fixes: [2026-12-09-baseline.md](2026-12-09-baseline.md). Fixes wait for review. |
 
-The pilot's agent findings above were confirmed at scale by the baseline.
+| [2026-12-09-baseline-rescored](runs/2026-12-09-baseline-rescored/report.md) | 168 (no new calls) | 68/168 (40%) | 68/156 (44%) | 20 (17 H11, 3 H12) | ₹0 | The baseline re-scored with the final evaluator, the fair "before" |
+| [2026-12-09-c2-full-rescored](runs/2026-12-09-c2-full-rescored/report.md) | 168 | 153/168 (91%) | 153/159 (96%) | 1 (H12, fixed after the run) | ₹23.56 | After the fixes (commit 05bfa9e, prompt 5.1) |
+| [2026-12-09-c2-holdout](runs/2026-12-09-c2-holdout/report.md) | 34 | 31/34 (91%) | 31/34 (91%) | 0 | ₹4.98 | 8 sealed scenarios never used during optimisation |
+
+The pilot's agent findings above were confirmed at scale by the baseline. The fixes, their trade-offs, the cycle's spend and the before/after comparison are in [2026-12-09-improvement-cycle.md](2026-12-09-improvement-cycle.md).
