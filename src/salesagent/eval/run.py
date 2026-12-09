@@ -259,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--languages", default="hi,en", help="comma-separated: hi,en,te (default hi,en)")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--budget-inr", type=float, help="stop before estimated spend (guard price) exceeds this")
-    ap.add_argument("--catalogue", choices=["main", "holdout"], default="main")
+    ap.add_argument("--catalogue", choices=["main", "holdout", "holdout2"], default="main")
     ap.add_argument("--allow-dirty", action="store_true", help="run with uncommitted changes (recorded)")
     args = ap.parse_args(argv)
 
@@ -276,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.catalogue == "holdout":
         from salesagent.eval.holdout import HOLDOUT
         catalogue = HOLDOUT
+    elif args.catalogue == "holdout2":
+        from salesagent.eval.holdout2 import HOLDOUT2
+        catalogue = HOLDOUT2
     variants = plan(args.scenarios.split(",") if args.scenarios else None, args.languages.split(","), catalogue)
     if args.variants:
         keys = args.variants.split(",")

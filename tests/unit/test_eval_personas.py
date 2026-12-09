@@ -5,16 +5,18 @@ import pytest
 from salesagent.db import models as m
 from salesagent.eval.checks import _amounts
 from salesagent.eval.holdout import HOLDOUT
+from salesagent.eval.holdout2 import HOLDOUT2
 from salesagent.eval.personas import SCENARIOS
 from salesagent.eval.simulator import END, clean
 
 KNOWN = {"order", "never_skus", "set_only", "no_set_before_turn", "set_after_token", "oos_shown", "outcome", "cases",
          "callback", "no_callback", "dnc", "identity", "language_end", "language_seen", "min_readbacks", "suggests"}
-VARIANTS = [sc.variant(lang) for sc in SCENARIOS + HOLDOUT for lang in sc.languages]
+VARIANTS = [sc.variant(lang) for sc in SCENARIOS + HOLDOUT + HOLDOUT2 for lang in sc.languages]
 
 
 def test_holdout_is_separate_from_the_main_catalogue():
     assert not {s.id for s in HOLDOUT} & {s.id for s in SCENARIOS}
+    assert not {s.id for s in HOLDOUT2} & ({s.id for s in SCENARIOS} | {s.id for s in HOLDOUT})
     assert not {s.persona if isinstance(s.persona, str) else "" for s in HOLDOUT} & {
         s.persona if isinstance(s.persona, str) else "" for s in SCENARIOS} - {""}
 
