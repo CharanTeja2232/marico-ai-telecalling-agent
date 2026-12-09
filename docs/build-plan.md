@@ -171,7 +171,7 @@ PRECHECK ──not eligible (DNC, suppressed contact, outside window, language n
  VERIFY ──wrong party / busy / do-not-call──────────────────────────────┐
     │ confirmed                                                         │
     ▼                                                                   ▼
-  ORDER ──request_readback (all lines valid)──▶ CONFIRM ──confirm_order──▶ CLOSE ──▶ ENDED
+  ORDER ──request_readback (all lines valid)──▶ CONFIRM ──confirm_order──▶ ENDED   (as implemented: an outcome tool ends the call with its template; CLOSE only holds a call whose retailer request is still open, ADR-017, or a wrong party; see architecture.md §3)
     ▲                                              │
     └──── cart changed, or stock/price changed ────┘
 ```

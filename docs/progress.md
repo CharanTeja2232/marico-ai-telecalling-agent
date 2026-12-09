@@ -204,7 +204,9 @@ Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](ev
     - E: roadmap.
     - A cross-check of every requirement in the brief, and the demo walkthrough.
     - The README is rewritten for submission.
-  - **Live voice:** the A0 server is ready; the call waits for the user. Then S1–S6 as the gate permits.
+  - **Live voice:** reduced to A0, then S2-en, S4-te and S3-hi as the gate permits, with ₹12 kept for the demo.
+    - Call 1 (A0) ran 2026-12-09: unscripted, it ended DROPPED at the character limit with no order. It cost ₹6.23, with latency p50 1.15 s and p95 2.31 s. It found a business-critical bug, now fixed (`_answers_offer`).
+    - R1 (A0 plus the fix) is next. S1-hi, S5-en and S6-te are text-tested only. See [eval/voice-live/results.md](eval/voice-live/results.md).
 
 
 - **Phase 6: voice** (2026-12-09):

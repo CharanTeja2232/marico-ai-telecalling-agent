@@ -121,63 +121,84 @@ sequenceDiagram
 
 ## 3. Stage machine
 
+As implemented (`agent/stages.py`, `agent/tools.py`):
+
+- An outcome tool ends the call directly with its backend template.
+- CLOSE is where a call waits when an outcome is reached while one of the retailer's requests is still open (ADR-017), or after a wrong party.
+
 ```mermaid
 stateDiagram-v2
     [*] --> PRECHECK
-    PRECHECK --> SKIPPED: DNC / suppressed / outside window / language not enabled
-    PRECHECK --> VERIFY
+    PRECHECK --> SKIPPED: scheduler (DNC / suppressed / nothing due / language not enabled → human queue)
+    PRECHECK --> VERIFY: opening template (AI disclosure)
     VERIFY --> ORDER: confirm_identity(confirmed)
-    VERIFY --> CLOSE: wrong party / unsure twice / busy / DNC
+    VERIFY --> CLOSE: wrong party / unsure twice
     ORDER --> CONFIRM: request_readback (all lines valid)
     CONFIRM --> ORDER: cart changed / stock or price changed
-    CONFIRM --> CLOSE: confirm_order committed
-    ORDER --> CLOSE: callback / DNC / declined
-    CLOSE --> ENDED: end_call
+    CONFIRM --> ENDED: confirm_order committed (order template)
+    ORDER --> ENDED: schedule_callback / set_do_not_call / end_call (outcome template)
+    CONFIRM --> CLOSE: outcome reached but a request is still open (A14)
+    ORDER --> CLOSE: outcome reached but a request is still open (A14)
+    CLOSE --> ENDED: request handled, then end_call
     SKIPPED --> [*]
     ENDED --> [*]
 ```
 
-Each stage decides two things: what the LLM can see (the prompt) and what it can do (the tools). The full stage table is in [build-plan §5](build-plan.md#5-stage-machine).
+Each stage decides two things:
 
-## 4. Voice pipeline
+- what the LLM can see: the prompt;
+- what it can do: the tools.
 
-### Pipecat in five concepts
+The global tools (`schedule_callback`, `log_case`, `set_do_not_call`, `set_language`, `end_call`) are allowed in every stage until ENDED. The full stage table is in [build-plan §5](build-plan.md#5-stage-machine).
 
-- **Frame.** Everything moving through the pipeline is a typed frame: audio chunks (`InputAudioRawFrame`, `TTSAudioRawFrame`), text (`TranscriptionFrame`, `LLMTextFrame`, `TTSTextFrame`), and control and system signals (`VADUserStoppedSpeakingFrame`, `InterruptionFrame`, `BotStartedSpeakingFrame`, `FunctionCallInProgressFrame`). System frames jump the queue, so an interruption is never stuck behind audio.
-- **Processor and pipeline.** A `Pipeline` is an ordered list of processors. Each one receives frames, may transform them, and pushes frames downstream (towards the speaker) or upstream (back towards the microphone side). Services such as speech-to-text, the LLM and text-to-speech are processors.
-- **Context aggregators.** The user aggregator collects transcripts into a user message and decides when the user's turn has ended, using voice activity detection (Silero) plus turn strategies. Then it triggers the LLM. The assistant aggregator records what the bot actually said, including partial text when interrupted, back into the shared `LLMContext`.
-- **Function calling.** The LLM service streams a tool call. Pipecat runs the registered handler, the handler returns a result through `result_callback`, and Pipecat runs the LLM again with the result. `FunctionCallResultProperties(run_llm=False)` skips that second LLM run; we use it for the verbatim read-back.
-- **Worker, runner and observers.** A `PipelineWorker` runs one pipeline (one call), and a `WorkerRunner` hosts workers. Observers see every frame push without being in the pipeline. They're used for latency measurement and read-back completion tracking. (Pipecat 1.18 renamed `PipelineTask` and `PipelineRunner` to these.)
+## 4. Voice pipeline (ADR-018)
+
+### Pipecat in five concepts, and how this project uses them
+
+- **Frame.** Everything moving through the pipeline is a typed frame:
+  - audio (`InputAudioRawFrame`, `TTSAudioRawFrame`);
+  - text (`TranscriptionFrame`, `TTSSpeakFrame`, `TTSTextFrame`);
+  - control and system signals (`VADUserStoppedSpeakingFrame`, `InterruptionFrame`, `BotStartedSpeakingFrame`).
+
+  System frames jump the queue, so an interruption is never stuck behind audio.
+- **Processor and pipeline.** A `Pipeline` is an ordered list of processors. Each one receives frames and pushes frames downstream (towards the speaker) or upstream. STT and TTS are processors. So are our `TranscriptTap`, `VoiceBridge` and `PlaybackTap`.
+- **User aggregator, for turn-taking only.** Silero VAD plus Smart Turn decide when the retailer has finished. It then broadcasts the turn's text (`LLMContextUserTurnFrame`), and an `InterruptionFrame` when the retailer starts talking over the bot. Its LLM context is never sent to an LLM.
+- **No Pipecat LLM service and no Pipecat function calling.** The bridge hands each finished turn to `Conversation.handle`, the evaluated agent core. The core runs the LLM, the tools, the guards and the templates. This is the change from the Phase 0 spike, which ran the LLM inside Pipecat.
+- **Worker and runner.** A `PipelineWorker` runs one pipeline (one call); a `WorkerRunner` hosts workers. Pipecat 1.18 renamed `PipelineTask` and `PipelineRunner` to these.
 
 ### Frame flow for one turn
 
 ```mermaid
 flowchart LR
-    IN[transport.input<br/>WebRTC mic audio] --> STT[SarvamSTTService<br/>Saaras v4, streaming]
-    STT -->|TranscriptionFrame + language| UA[user aggregator<br/>Silero VAD + turn end]
-    UA -->|LLMContextFrame| LLM[SarvamLLMService<br/>tools per stage]
-    LLM -->|LLMTextFrame| TTS[SarvamTTSService<br/>Bulbul, WebSocket]
-    LLM -.->|function call| H[tool handler → agent core]
-    H -.->|TTSSpeakFrame read-back / filler| TTS
-    TTS -->|TTSAudioRawFrame| OUT[transport.output<br/>speaker]
-    OUT --> AA[assistant aggregator<br/>what was actually said]
+    IN[transport.input<br/>WebRTC mic] --> STT[Saaras v4 STT<br/>streaming, codemix]
+    STT -->|TranscriptionFrame + language| TT[TranscriptTap<br/>language, repeated finals]
+    TT --> UA[user aggregator<br/>Silero VAD + Smart Turn]
+    UA -->|turn text; InterruptionFrame on barge-in| BR[VoiceBridge<br/>echo / duplicate filter, job queue]
+    BR <-->|worker thread| CORE[Conversation.handle<br/>LLM, tools, guards, templates]
+    BR -->|TTSSpeakFrame per Say| TTS[Bulbul v3 TTS]
+    TTS --> PT[PlaybackTap<br/>synthesised / played / cut]
+    PT --> OUT[transport.output<br/>speaker]
+    PT -.->|played or cut| BR
 ```
 
-What happens in one turn:
+**What happens in one turn:**
 
-1. The retailer stops talking. Silero VAD emits `VADUserStoppedSpeakingFrame` (after `stop_secs`, 0.2 s by default), and the turn strategy decides the turn is over.
-2. Saaras returns the final transcript and the detected language. The agent core records the turn, which the language policy and the confirmation checks need.
-3. The LLM streams text, or a tool call. For a tool call, the bridge runs the agent-core handler under the session lock. If the stage changes, the bridge swaps the system prompt and tool list in the shared context before the next LLM run.
-4. Text-to-speech streams audio as sentences arrive. If the retailer barges in, an `InterruptionFrame` cancels in-flight LLM and TTS output. The assistant aggregator keeps only what was actually spoken.
+1. The retailer stops talking. VAD emits `VADUserStoppedSpeakingFrame`, and Smart Turn decides the turn is over.
+2. Saaras's final transcript and detected language arrive. `TranscriptTap` notes the language. The aggregator releases the turn text.
+3. The bridge drops the turn if it is an echo of what the bot was saying, or a duplicate. Otherwise it queues a job. One worker runs `Conversation.handle` in a thread, one turn at a time.
+4. Each returned `Say` becomes its own `TTSSpeakFrame`. `PlaybackTap` reports each one as played (synthesis finished, then the bot stopped speaking) or cut (an interruption arrived first).
+5. A read-back counts as heard (`readback_played`) only when it was played. A cut read-back can't be confirmed.
 
 ### Latency points
 
-The latency probe ([ADR-012](decisions.md#adr-012-latency-measured-as-meaningful-response-separately-from-filler)) timestamps each step. All times run from the real end of speech, which is the VAD timestamp minus `stop_secs`:
+Each answered turn writes a `latency` event. All times run from the real end of speech, which is the VAD timestamp minus `stop_secs`. The report is `python -m salesagent.voice.report`.
 
 ```text
-speech end ─► VAD stop ─► final transcript ─► turn end ─► LLM first token ─► [tool call ─► tool result ─► LLM again] ─► TTS first audio
-                                                                    └─ (if slow) filler first audio, reported separately
+speech end ─► final transcript (stt_ms) ─► turn released (turn_ms) ─► queue ─► agent (agent_ms: LLM rounds, tools, rewrite)
+           ─► TTS first audio (tts_ms) ═► first meaningful audio (meaningful_ms, the headline; ADR-012)
 ```
+
+Live A0 (2026-12-09, 11 turns): meaningful p50 1,153 ms, p95 2,306 ms ([results](eval/voice-live/results.md)).
 
 ## 5. Data flow by phase of a call
 
@@ -186,8 +207,8 @@ speech end ─► VAD stop ─► final transcript ─► turn end ─► LLM fi
 | Before | Eligibility checks (DNC, suppression, window, language), call brief, priority | `recommend/` → `call_briefs` |
 | During | Transcripts, tool calls, cart versions, stage and language changes | `call_sessions.state`, `call_events` |
 | Commit | Stock decrement, order, items, movements, outbox row: one transaction | `orders`, `order_items`, `inventory_movements` |
-| After | OMS submission with retries; post-call summary; dashboard | OMS worker, `api/`, `web/` |
+| After | OMS submission with retries (`domain/oms.process_outbox`: implemented and tested against the mock OMS; not run as a standing process in the prototype); dashboard | `domain/oms.py`, `api/` |
 
 ## 6. Scaling (summary)
 
-For 5 lakh calls a day, call sessions scale horizontally because each one is independent. Session state moves to Redis or Postgres, and a queue feeds the dialler. The binding constraint is peak concurrency: 40% of retailers prefer 17:00–19:00, which means about 5,000 simultaneous connected calls before retries and ring time. The full roadmap is a Phase 8 deliverable.
+For 5 lakh calls a day, call sessions scale horizontally because each one is independent. Session state moves to Redis or Postgres, and a queue feeds the dialler. The binding constraint is peak concurrency: 40% of retailers prefer 17:00–19:00, which means about 3,100 simultaneous lines at peak (about 2,700 in conversation), or 4,000 with headroom. The full capacity and cost plan is [Deliverable B](delivery/B-architecture-and-scaling.md), recomputed by `scripts/capacity.py`.
