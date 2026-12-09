@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-09
+Last updated: 2026-12-09 (deadline mode)
 
 ## Current phase
 
@@ -192,6 +192,20 @@ Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](ev
   - **Suite: 203 passing.**
 
 ## In progress
+
+- **Deadline mode (user, 2026-12-09; submission 10 December):** finish the live voice calls within ₹40, Phase 7, Phase 8, the cross-check and the README. Fix only business-critical bugs and submission blockers. The interview study guide is written in parallel by a separate session (`docs/interview/CORE_STUDY_GUIDE.md`).
+  - **Phase 7 done (minimal, ADR-019):** `salesagent.api.main`, FastAPI and one static page at http://localhost:8000.
+    - Shows the day plan, call briefs, a live transcript (template vs LLM), stage and language, tool and voice trace, cart, order with its OMS payload, cases and callbacks, and spend.
+    - A text-call fallback, metered into the spend ledger and gate.
+  - **Phase 8 docs done:** `docs/delivery/` holds:
+    - B: architecture and scaling. About 4,000 lines at the 17–19h peak for 5 lakh outlets a day, and about ₹4.5 per connected call at list prices.
+    - C: business logic.
+    - D: impact, assumption-labelled.
+    - E: roadmap.
+    - A cross-check of every requirement in the brief, and the demo walkthrough.
+    - The README is rewritten for submission.
+  - **Live voice:** the A0 server is ready; the call waits for the user. Then S1–S6 as the gate permits.
+
 
 - **Phase 6: voice** (2026-12-09):
   - **Pre-work, approved by the user:**
