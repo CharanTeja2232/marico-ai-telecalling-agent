@@ -1,9 +1,12 @@
 """A voice call in the browser: SmallWebRTC ↔ Pipecat (Silero VAD, Smart Turn, Saaras STT, Bulbul TTS)
 ↔ VoiceBridge ↔ Conversation, the same agent core Phase 5 evaluated (ADR-018).
 
-    .venv/bin/python -m salesagent.voice.pipeline --retailer R022
+    .venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R022 --label S3-hi
 
-then open http://localhost:7860/client and press Connect. Use headphones until the echo guard has
+then open http://localhost:7860/client and press Connect. Paid validation runs under a hard spend
+cap (config/voice_budget.yaml): the server refuses to start a call unless the spend so far plus the
+worst case for one more call fits, ends a call that runs past its limits, and writes each call's
+metered cost to the ledger (docs/eval/voice-live/ledger.jsonl). Use headphones until the echo guard has
 been checked live with speakers (plan item 7). Every call writes real rows to the development
 database (session, events with per-turn latency, order, stock); reseed it for a clean slate.
 
@@ -42,18 +45,20 @@ from pipecat.workers.runner import WorkerRunner
 
 from salesagent.agent.confirmation import LLMMeaningJudge
 from salesagent.agent.conversation import Conversation
-from salesagent.agent.llm import OpenAICompatibleClient
+from salesagent.agent.llm import MeteredClient, OpenAICompatibleClient
 from salesagent.config import VoiceRules, business_rules, settings
+from salesagent.db import models as m
 from salesagent.db.session import session_factory
 from salesagent.voice.bridge import PlaybackTap, TranscriptTap, VoiceBridge
+from salesagent.voice.meter import CallMeter, append_ledger, call_row, gate, load_budget, load_prices
 
 
 def tts_language_frame(language: str) -> TTSUpdateSettingsFrame:
     return TTSUpdateSettingsFrame(delta=SarvamTTSService.Settings(language=Language(language)))
 
 
-def build(transport: BaseTransport, conv: Conversation, voice: VoiceRules,
-          api_key: str) -> tuple[Pipeline, VoiceBridge]:
+def build(transport: BaseTransport, conv: Conversation, voice: VoiceRules, api_key: str,
+          meter: CallMeter | None = None) -> tuple[Pipeline, VoiceBridge]:
     stt = SarvamSTTService(api_key=api_key, mode=voice.stt_mode, keyterms=voice.keyterms,
                            settings=SarvamSTTService.Settings(model=voice.stt_model))
     tts = SarvamTTSService(api_key=api_key, settings=SarvamTTSService.Settings(
@@ -63,7 +68,7 @@ def build(transport: BaseTransport, conv: Conversation, voice: VoiceRules,
     user = LLMUserAggregator(LLMContext(), params=LLMUserAggregatorParams(
         vad_analyzer=SileroVADAnalyzer(), user_turn_strategies=turns,
         empty_user_turn=None))  # a wordless turn is the bridge's to handle (it resumes what was cut)
-    bridge = VoiceBridge(conv, voice, tts_language=tts_language_frame)
+    bridge = VoiceBridge(conv, voice, tts_language=tts_language_frame, meter=meter)
     pipeline = Pipeline([transport.input(), stt, TranscriptTap(bridge), user, bridge, tts, PlaybackTap(bridge),
                          transport.output()])
     return pipeline, bridge
@@ -73,12 +78,22 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     cfg, rules = settings(), business_rules()
     if cfg.sarvam_api_key is None:
         raise SystemExit("SARVAM_API_KEY is not set in .env")
+    prices, budget = load_prices(), load_budget()
+    ok, msg = gate(prices, budget)
+    logger.info(msg)
+    if not ok:
+        logger.error("Refusing the call: it could exceed the spend cap.")
+        return
     key = cfg.sarvam_api_key.get_secret_value()
-    retailer = getattr(runner_args.cli_args, "retailer", None) or "R022"
-    llm = OpenAICompatibleClient(api_key=key, model=cfg.llm_model)
-    conv = await asyncio.to_thread(Conversation.start, session_factory(), llm, LLMMeaningJudge(llm), rules,
+    args = runner_args.cli_args
+    retailer, label = getattr(args, "retailer", None) or "R022", getattr(args, "label", None) or "adhoc"
+    llm = MeteredClient(OpenAICompatibleClient(api_key=key, model=cfg.llm_model))  # agent and judge
+    meter = CallMeter(prices, budget, llm=llm)
+    factory = session_factory()
+    conv = await asyncio.to_thread(Conversation.start, factory, llm, LLMMeaningJudge(llm), rules,
                                    retailer_id=retailer, mode="voice")
-    pipeline, bridge = build(transport, conv, rules.voice, key)
+    await asyncio.to_thread(conv.record, "voice_start", {"label": label, "stock0": _stock(factory, conv)})
+    pipeline, bridge = build(transport, conv, rules.voice, key, meter=meter)
     worker = PipelineWorker(pipeline, params=PipelineParams(enable_metrics=True),
                             idle_timeout_secs=runner_args.pipeline_idle_timeout_secs)
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
@@ -96,6 +111,22 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         await runner.cancel()
 
     await runner.run()
+    meter.stop()
+    row = call_row(label=label, session_id=str(conv.session_id), retailer=retailer, meter=meter,
+                   outcome=conv.state.outcome, budget=budget)
+    append_ledger(budget.ledger, row)
+    await asyncio.to_thread(conv.record, "voice_cost", row)
+    c = row["cost"]
+    logger.info(f"Call {row['n']} ({label}): {row['seconds']} s, {row['tts_chars']} characters; metered "
+                f"₹{c['total_inr']:.2f} (STT ₹{c['stt_inr']:.2f}, TTS ₹{c['tts_inr']:.2f}, LLM ₹{c['llm_inr']:.2f})")
+    logger.info(gate(prices, budget)[1])
+
+
+def _stock(factory, conv: Conversation) -> dict[str, int]:
+    """The distributor's stock before the call, for the business-correctness checks."""
+    with factory() as s:
+        return {i.sku_id: i.available_units for i in s.query(m.DistributorInventory).filter_by(
+            distributor_id=conv.distributor_id)}
 
 
 async def bot(runner_args: RunnerArguments):
@@ -110,4 +141,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Marico telecalling agent: voice call in the browser")
     parser.add_argument("--retailer", default="R022", help="retailer to call (default R022)")
+    parser.add_argument("--label", default="adhoc", help="test-matrix label for the spend ledger, e.g. S3-hi")
+    allowed, message = gate(load_prices(), load_budget())
+    print(message)
+    if not allowed:
+        raise SystemExit("Not starting: one more call could exceed the spend cap (config/voice_budget.yaml).")
     main(parser)

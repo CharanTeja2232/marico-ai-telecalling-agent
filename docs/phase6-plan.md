@@ -11,6 +11,12 @@
   - item 5, the per-stage latency rows and report (`voice/report.py`);
   - item 7, the echo guard;
   - item 10, text/voice parity: 7 scripts with identical words, tools and database outcome, plus a barge-in case where voice correctly differs.
+- **Built for the paid run (offline-tested):**
+  - the spend meter and gate, with per-call limits (`voice/meter.py`);
+  - the live matrix and scripts (`voice/live_matrix.py`);
+  - the per-call scorecard (`voice/scorecard.py`);
+  - an offline rehearsal of every script;
+  - a replay of 13 recorded Phase 5 calls through the voice path.
 - **Waits for the paid live run:**
   - item 6, turn stop (Smart Turn `stop_secs` set to 1.2 s, not yet measured);
   - item 7's check with speakers;
@@ -102,39 +108,18 @@ Out of scope: telephony (PSTN/SIP), the dashboard (Phase 7), and any new agent f
 - **Echo without headphones.** Demos use headphones until item 7 is proven.
 - **Pipecat 1.18 APIs change often.** Check installed source for every parameter (CLAUDE.md).
 
-## 7. Cost estimate for paid voice testing (for approval)
+## 7. Paid voice testing: revised to a ₹40 cap
 
-**Prices** are Sarvam's published pay-as-you-go rates, read on 2026-12-09 from the [pricing page](https://docs.sarvam.ai/api/getting-started/pricing). They exclude GST, and the account dashboard is authoritative.
+The first estimate (32 calls, about ₹160; or 12 calls, about ₹60) was not affordable: ₹45 of Sarvam credit is left. On 2026-12-09 the user set a **hard ₹40 cap** and kept ₹5 as an emergency buffer:
 
-- Speech to text: ₹0.49 per minute, billed per second. REST, streaming and batch cost the same.
-- Bulbul v3 text to speech: ₹3.00 per 1,000 characters.
-- `sarvam-105b-conversations`: ₹10 input / ₹0.25 cached / ₹25 output per 1M tokens. This introductory price runs to the end of 2026; the estimate uses the highest price we have seen (`config/eval_pricing.yaml`).
+- 1 bring-up call;
+- 6 surprise-scenario calls across Hindi, English and Telugu;
+- 1 reserve call for a critical regression.
 
-**Per call:**
+Everything that can be debugged offline is debugged offline first. The test matrix, scripts, spend control and the honest limits of the sample are in [eval/voice-live/matrix.md](eval/voice-live/matrix.md). Planned spend is about ₹25. The spend gate (`voice/meter.py`) refuses any call that could push the total past ₹40.
 
-| Part | Basis | ₹ per call |
-|---|---|---|
-| TTS | Measured: the agent speaks 568 characters per call on average (90th percentile 798) in the 165 Phase 5 calls. Assumed: voice adds replays (echo or noise resumes, re-reads after barge-in), so 1,000 characters | 3.00 |
-| STT | Assumed: Pipecat streams the microphone for the whole connection, so billing equals call length, about 3 minutes with a human | 1.47 |
-| LLM | Measured: ₹0.15 mean and ₹0.25 at the 90th percentile in Phase 5, which included the simulator and audits that a live call doesn't need | ≤ 0.25 |
-| **Total** | | **about ₹5** |
+Prices used (pay as you go, excluding GST, read 2026-12-09 from the [pricing page](https://docs.sarvam.ai/api/getting-started/pricing)):
 
-**Proposed runs:**
-
-| Batch | Calls | What it settles | ₹ |
-|---|---|---|---|
-| A. Bring-up and tuning | 8 | First real connection; turn stop at 1.2 s (item 6); echo with speakers (item 7); STT language lock and keyterms (items 8, 9) | 40 |
-| B. Six surprise scenarios in Hindi, English and Telugu | 18 | Item 11 against a written checklist; together with A, about 120–150 answered turns for p50/p95 | 90 |
-| C. Re-runs after any fix | 6 | Confirms fixes | 30 |
-| **Total** | **32** | | **≈ ₹160** (proposed cap ₹175) |
-
-**Smaller option:**
-
-- 4 bring-up calls, the six scenarios in Hindi only, and 2 re-runs: 12 calls, about ₹60.
-- The cost is fewer languages verified by voice and a thinner p95 (about 50 turns).
-
-**Notes:**
-
-- A live call needs a person speaking into the browser, so the user plays the retailer.
-- Leaving a connection open still bills STT. The pipeline is closed after each call.
-- The bridge records every turn's latency in `call_events`. `python -m salesagent.voice.report` prints p50 and p95.
+- speech to text ₹0.49 per minute, billed per second;
+- Bulbul v3 ₹3.00 per 1,000 characters;
+- `sarvam-105b-conversations` ₹10 / ₹0.25 / ₹25 per 1M input, cached and output tokens, introductory pricing to the end of 2026. The meter uses the highest price seen, as in Phase 5.

@@ -419,4 +419,6 @@ Each record states the context, the alternatives considered, the decision, why, 
 - **Evidence:**
   - *Parity, measured 2026-12-09 (controlled):* 7 scripted calls were run through `Conversation.handle` and through the voice pipeline with a fake TTS and output: Hindi and Telugu orders, a busy callback, not today then a declined offer, a complaint with an order, a complaint plus a person request, and do-not-call. Every spoken line, tool call, order, case, callback and outcome was identical.
   - *Barge-in, controlled:* a barge-in on the read-back blocked the order (READBACK_REQUIRED). The order was placed only on the yes that followed the read-back heard in full.
+  - *Recorded transcripts:* the 13 Phase 5 real-LLM calls of the six surprise scenarios were replayed through text and voice, and were identical.
+  - *Early yes:* a yes said while the read-back was still being prepared cannot confirm it, because its turn is queued before the playback report.
   - *Pending (paid, awaiting approval):* per-stage latency, end of speech to first meaningful audio p50 and p95, and the live test of the six surprise scenarios.

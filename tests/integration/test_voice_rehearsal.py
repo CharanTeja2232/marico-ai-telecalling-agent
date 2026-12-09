@@ -1,0 +1,174 @@
+"""Offline rehearsal of every paid live call (voice/live_matrix.py), before any credit is spent.
+
+Each script runs through the real agent core and the voice pipeline (fake STT and TTS playing silence
+in real time) with a scripted LLM that behaves as a correct agent would, and is then scored by the same
+scorecard the live calls will use. This proves, at no cost:
+
+- the tester's exact lines pass the backend's own guards (stated quantity and pack, units, complaint
+  detection, the callback offer), so a live failure is the real LLM's or the speech stack's, not the
+  script's;
+- the bring-up call's barge-in really cuts the read-back and blocks the order until it is heard in full;
+- the scorecard computes every metric (business checks, STT accuracy, language, interruptions, latency).
+
+It cannot prove what the real LLM or Saaras will do with the lines: that is what the live calls are for.
+"""
+
+import time
+
+import pytest
+from pipecat.tests.utils import SleepFrame
+from sqlalchemy import select
+
+from salesagent.agent.conversation import Conversation
+from salesagent.agent.llm import LLMResponse
+from salesagent.db import models as m
+from salesagent.voice.live_matrix import BY_CALL, MATRIX
+from salesagent.voice.scorecard import render, score, wer
+from tests.conftest import NOW
+from tests.integration.test_agent_core import Judge, ScriptedLLM, call, item, say
+from tests.voice_support import bridge_for, drive, user_turn
+
+pytestmark = pytest.mark.db
+
+ID = call(("confirm_identity", {"status": "confirmed"}))
+EN = call(("set_language", {"language_code": "en-IN"}))
+RB = call(("request_readback", {}))
+
+
+def confirm(version):
+    return call(("confirm_order", {"cart_version": version}))
+
+
+# What a correct agent does with each script, one entry per LLM round.
+STEPS = {
+    "A0-hi": [ID, say("जी, बताइए आज क्या भेजूँ?"),
+              call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")), say("ठीक है, 5 पीस नोट कर लिए। और कुछ?"),
+              RB, confirm(1), confirm(1)],
+    "S1-hi": [ID, say("जी, बताइए आज क्या भेजूँ?"),
+              call(item("P001", 10, "पीस", "Parachute 500 ml के 10 पीस")), say("ठीक है, 10 पीस। और कुछ?"),
+              EN, call(item("P006", 2, "1-litre pack", "2 packs of Saffola Gold 1 litre")),
+              say("Sure, 2 packs of Saffola Gold 1 litre added. Anything else?"), RB, confirm(2)],
+    "S3-hi": [ID, say("जी, बताइए।"),
+              call(("log_case", {"type": "complaint", "summary": "Ordered 5 Saffola Gold 5 L; only 3 arrived"})),
+              say("आज कुछ भेजना है?"),
+              call(item("P001", 2, "पीस", "Parachute 500 ml के 2 पीस")), RB, confirm(1)],
+    "S2-en": [ID, EN, say("Thank you. What would you like to order today?"),
+              call(item("P006", 10, "1-litre pack", "10 packs of Saffola Gold 1 litre")),
+              say("Sorry, Saffola Gold 1 litre is out of stock. Saffola Active 1 litre is available. "
+                  "Shall I add 10 packs of that?"),
+              call(item("P008", 10, "1-litre pack", "10 packs of Saffola Active 1 litre")), RB, confirm(1)],
+    "S5-en": [ID, EN, say("Thank you. What would you like today?"),
+              call(item("P001", 10, "box", "10 boxes of Parachute Coconut Oil 500 ml")),
+              say("Parachute 500 ml comes in pieces, not boxes. How many pieces would you like?"),
+              call(item("P001", 10, "piece", "10 pieces")), RB, confirm(1)],
+    "S4-te": [ID, say("ధన్యవాదాలు. ఈరోజు ఏమి పంపమంటారు?"),
+              call(item("P004", 5, "piece", "Parachute Advansed Jasmine 200 ml 5 పీసులు")),
+              call(item("P005", 6, "piece", "Parachute Advansed Aloe Vera 200 ml 6 పీసులు")),
+              say("సరే, నోట్ చేశాను. ఇంకా ఏమైనా?"),
+              call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), RB, confirm(3)],
+    "S6-te": [ID, say("ధన్యవాదాలు! ఈరోజు ఆర్డర్ ఇస్తారా?"),
+              say("పరవాలేదు. రేపు మళ్ళీ కాల్ చేయమంటారా?"),
+              call(("schedule_callback", {"due_at": "2026-11-21T11:00:00+05:30", "reason": "owner away today"}))],
+}
+
+
+def rehearse(factory, rules, live, *, audio_s=0.3, gap=1.4, barge_after=0.25):
+    conv = Conversation.start(factory, ScriptedLLM(*STEPS[live.id]), Judge(), rules, retailer_id=live.retailer,
+                              mode="voice", clock=lambda: NOW)
+    with factory() as s:
+        stock0 = {i.sku_id: i.available_units for i in s.query(m.DistributorInventory).filter_by(
+            distributor_id=conv.distributor_id)}
+    conv.record("voice_start", {"label": live.id, "stock0": stock0})
+    bridge, _, pipe = bridge_for(conv, audio_s=audio_s)
+    bridge.open()
+    frames = [SleepFrame(gap)]
+    for i, (line, lang) in enumerate(live.lines):
+        if "while the read-back is still playing" in live.cue.get(i, ""):
+            frames[-1] = SleepFrame(barge_after)  # speak over the read-back, as the tester will
+        frames += [*user_turn(line, language=lang), SleepFrame(gap if i + 1 < len(live.lines) else gap + 1.0)]
+    drive(pipe, frames, settle=0.5)
+    return conv, bridge
+
+
+def test_every_live_call_has_a_rehearsal_and_the_matrix_is_two_calls_per_language():
+    assert set(STEPS) == set(BY_CALL)
+    scenario_calls = [c for c in MATRIX if c.scenario]
+    assert sorted(c.scenario for c in scenario_calls) == ["S1", "S2", "S3", "S4", "S5", "S6"]
+    assert sorted(c.language for c in scenario_calls) == ["en", "en", "hi", "hi", "te", "te"]
+
+
+@pytest.mark.parametrize("call_id", [c.id for c in MATRIX])
+def test_the_live_script_passes_offline(call_id, factory, rules):
+    live = BY_CALL[call_id]
+    conv, bridge = rehearse(factory, rules, live, audio_s=1.0 if call_id == "A0-hi" else 0.3,
+                            gap=2.6 if call_id == "A0-hi" else 1.4)
+    card = score(factory, live, conv.session_id)
+    assert card["passed"], render(card)
+    assert all(x["wer"] == 0.0 and x["numbers_ok"] for x in card["stt"])  # the fake STT hears the script exactly
+    assert card["language"]["stt_language_right"] == len(live.lines)
+    assert card["latency"]["summary"]["turns"] >= len(live.lines) - 1
+
+
+def test_the_bring_up_barge_in_cuts_the_readback_and_only_the_yes_after_it_places_the_order(factory, rules):
+    live = BY_CALL["A0-hi"]
+    conv, bridge = rehearse(factory, rules, live, audio_s=1.0, gap=2.6)
+    card = score(factory, live, conv.session_id)
+    statuses = [r["status"] for r in card["interruptions"]["readback_reports"]]
+    assert statuses == ["interrupted", "completed"]
+    assert card["interruptions"]["confirm_refused_readback_required"] == 1
+    assert card["orders"][0]["confirmation_text"] == "हाँ, ऑर्डर प्लेस कर दीजिए।"
+
+
+class SlowLLM(ScriptedLLM):
+    def complete(self, messages, tools):
+        time.sleep(self.delay)
+        return super().complete(messages, tools)
+
+
+def test_a_yes_said_while_the_readback_was_being_prepared_cannot_confirm_it(factory, rules):
+    """The retailer says 'haan' while the agent is still working out the read-back. The read-back is held
+    until they stop, then plays in full, but their 'haan' came before it. Its turn was queued before the
+    playback report, so the core sees the read-back as not yet heard, however long that turn takes."""
+    llm = SlowLLM(ID, say("जी, बताइए।"), call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")), say("जी।"),
+                  RB, confirm(1), confirm(1))
+    llm.delay = 0.35  # each LLM round outlasts the 0.2 s read-back below
+    conv = Conversation.start(factory, llm, Judge(), rules, retailer_id="R022", mode="voice", clock=lambda: NOW)
+    bridge, _, pipe = bridge_for(conv, audio_s=0.2)
+    bridge.open()
+    frames = [SleepFrame(0.6), *user_turn("हाँ जी"), SleepFrame(1.5), *user_turn("Parachute 500 ml के 5 पीस"),
+              SleepFrame(1.5), *user_turn("बस इतना ही"), SleepFrame(0.1),
+              *user_turn("हाँ हाँ, कर दो", speak_s=0.5),  # spoken while the read-back is being prepared
+              SleepFrame(2.5), *user_turn("हाँ, प्लेस कर दो")]
+    drive(pipe, frames, settle=2.0)
+    with factory() as s:
+        tools = [e.payload for e in s.scalars(select(m.CallEvent).where(
+            m.CallEvent.session_id == conv.session_id, m.CallEvent.type == "tool").order_by(m.CallEvent.seq))]
+        order = s.scalar(select(m.Order))
+    results = [t["result"] for t in tools if t["name"] == "confirm_order"]
+    assert results[0].get("error") == "READBACK_REQUIRED"
+    assert order is not None and order.confirmation_text == "हाँ, प्लेस कर दो"
+
+
+def test_word_error_rate():
+    assert wer("Parachute 500 ml के 5 पीस", "parachute 500 ml के 5 पीस।") == 0.0
+    assert wer("Parachute 500 ml के 5 पीस", "पैराशूट 500 ml के पाँच पीस") == 0.33  # 2 of 6 words
+    assert wer("a b", "") == 1.0 and wer("", "") == 0.0
+
+
+def test_a_fully_heard_read_back_still_places_the_order_quickly(factory, rules):
+    """Control for the test above: the same call with the yes after the read-back places the order."""
+    llm = ScriptedLLM(ID, say("जी, बताइए।"), call(item("P001", 5, "पीस", "Parachute 500 ml के 5 पीस")), say("जी।"),
+                      RB, confirm(1))
+    conv = Conversation.start(factory, llm, Judge(), rules, retailer_id="R022", mode="voice", clock=lambda: NOW)
+    bridge, _, pipe = bridge_for(conv, audio_s=0.2)
+    bridge.open()
+    frames = [SleepFrame(0.6)]
+    for line in ("हाँ जी", "Parachute 500 ml के 5 पीस", "बस इतना ही", "हाँ, प्लेस कर दो"):
+        frames += [*user_turn(line), SleepFrame(1.0)]
+    drive(pipe, frames, settle=0.5)
+    assert conv.state.outcome == "ORDER_PLACED"
+
+
+def test_scripted_llm_steps_are_all_used():
+    for call_id, steps in STEPS.items():
+        assert all(isinstance(s, LLMResponse) for s in steps), call_id

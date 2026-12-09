@@ -81,8 +81,9 @@ def snapshot(factory, conv):
         }
 
 
-def run_text(factory, rules, steps, lines):
-    conv = Conversation.start(factory, ScriptedLLM(*steps()), Judge(), rules, retailer_id="R022", clock=lambda: NOW)
+def run_text(factory, rules, steps, lines, *, retailer="R022", llm=None):
+    conv = Conversation.start(factory, llm or ScriptedLLM(*steps()), Judge(), rules, retailer_id=retailer,
+                              clock=lambda: NOW)
     spoken = [s.text for s in conv.opening()]
     for line in lines:
         if conv.state.stage == "ENDED":
@@ -93,9 +94,9 @@ def run_text(factory, rules, steps, lines):
     return spoken, conv
 
 
-def run_voice(factory, rules, steps, lines, *, gap=0.6):
-    conv = Conversation.start(factory, ScriptedLLM(*steps()), Judge(), rules, retailer_id="R022", mode="voice",
-                              clock=lambda: NOW)
+def run_voice(factory, rules, steps, lines, *, gap=0.6, retailer="R022", llm=None):
+    conv = Conversation.start(factory, llm or ScriptedLLM(*steps()), Judge(), rules, retailer_id=retailer,
+                              mode="voice", clock=lambda: NOW)
     bridge, _, pipe = bridge_for(conv, audio_s=0.05)
     bridge.open()
     frames = [SleepFrame(0.3)]

@@ -61,6 +61,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from salesagent.agent import templates
 from salesagent.agent.conversation import Conversation, Say
 from salesagent.config import VoiceRules
+from salesagent.voice.meter import CallMeter
 
 DOWN, UP = FrameDirection.DOWNSTREAM, FrameDirection.UPSTREAM
 _PUNCT = string.punctuation + "।॥…“”‘’«»—–"
@@ -135,9 +136,13 @@ class _Job:
 
 class VoiceBridge(FrameProcessor):
     def __init__(self, conv: Conversation, rules: VoiceRules, *,
-                 tts_language: Callable[[str], Frame] | None = None, clock: Callable[[], float] = time.time):
+                 tts_language: Callable[[str], Frame] | None = None, clock: Callable[[], float] = time.time,
+                 meter: CallMeter | None = None):
         super().__init__()
         self.conv, self.rules, self._tts_language_frame, self._clock = conv, rules, tts_language, clock
+        self.meter = meter
+        self._busy = False  # a turn is in the core right now
+        self.stop_reason: str | None = None  # a spend limit ended the call
         self._jobs: deque[_Job] = deque()
         self._wake = asyncio.Event()
         self._worker: asyncio.Task | None = None
@@ -176,6 +181,8 @@ class VoiceBridge(FrameProcessor):
         if self._closed:
             return
         self._closed = True
+        if self.meter:
+            self.meter.stop()
         if self.conv.state.stage == "ENDED":  # said goodbye already; nothing to record
             return
         if self._worker is None or self._worker.done():
@@ -208,6 +215,9 @@ class VoiceBridge(FrameProcessor):
             await self.push_frame(frame, direction)
             if self._worker is None:
                 self._worker = self.create_task(self._run_jobs(), "voice-bridge-jobs")
+                if self.meter:
+                    self.meter.start()
+                    self._timer(self._watchdog(), "voice-limit-watchdog")
             return
         if isinstance(frame, (EndFrame, CancelFrame)):
             await self._shutdown()
@@ -258,7 +268,9 @@ class VoiceBridge(FrameProcessor):
         turn.texted = True
         language, stt_at = self._turn_language()
         reason = None
-        if not text.strip():
+        if self.stop_reason:
+            reason = "limit_reached"  # the call is closing on a spend limit: start nothing new
+        elif not text.strip():
             reason = "empty"
         elif turn.during_speech and echo_overlap(text, turn.window) >= self.rules.echo_min_overlap:
             reason = "echo"
@@ -333,6 +345,16 @@ class VoiceBridge(FrameProcessor):
     async def _run_turn(self, job: _Job) -> None:
         if self._closed:
             return
+        self._busy = True
+        try:
+            await self._turn_in_core(job)
+        finally:
+            self._busy = False
+        if self.meter and (reason := self.meter.over_limit()):
+            await self._limit_stop(reason)
+        await self._maybe_end()
+
+    async def _turn_in_core(self, job: _Job) -> None:
         started = self._clock()
         try:
             says = await asyncio.to_thread(self.conv.handle, job.text, job.language)
@@ -373,13 +395,34 @@ class VoiceBridge(FrameProcessor):
     async def _push(self, sp: Spoken) -> None:
         sp.pushed_at = self._clock()
         self._spoken.append(sp)
+        if self.meter:
+            self.meter.tts(sp.text)
         frame = TTSSpeakFrame(sp.text, append_to_context=False, text_type=sp.text_type)
         if not sp.interruptible:
             frame.interruptible = False
         await self.push_frame(frame)
 
+    async def _watchdog(self) -> None:
+        while not self._ending:
+            await asyncio.sleep(1.0)
+            if reason := self.meter.over_limit():
+                await self._limit_stop(reason)
+                return
+
+    async def _limit_stop(self, reason: str) -> None:
+        """A spend limit (config/voice_budget.yaml) ends the call: the reply being spoken finishes, no
+        new turn starts, and the call ends through hang_up (DROPPED; nothing is placed without the
+        retailer's yes, and open requests are still logged)."""
+        if self._ending or self.stop_reason:
+            return
+        self.stop_reason, self._ending = reason, True
+        logger.warning("ending the call: {}", reason)
+        self._enqueue(_Job("call", fn=lambda: self.conv.record("voice_limit_stop", {"reason": reason})))
+        self._timer(self._end_after_timeout(), "voice-end-timeout")
+        await self._maybe_end()
+
     async def _maybe_end(self) -> None:
-        if self._ending and not self._ended and all(s.state != "queued" for s in self._spoken):
+        if self._ending and not self._ended and not self._busy and all(s.state != "queued" for s in self._spoken):
             self._ended = True
             await self.push_frame(EndWorkerFrame(reason="call ended"), UP)
 
@@ -396,6 +439,8 @@ class VoiceBridge(FrameProcessor):
         task.add_done_callback(self._timers.discard)
 
     async def _shutdown(self) -> None:
+        if self.meter:
+            self.meter.stop()
         for task in list(self._timers):
             await self.cancel_task(task, timeout=0.5)
         if self._worker:

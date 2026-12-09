@@ -4,7 +4,9 @@ Last updated: 2026-12-09
 
 ## Current phase
 
-**Phase 6 (voice) in progress.** Approved 2026-12-09 with the bridge architecture (ADR-018). Everything that can be built and tested without paid speech is done. The live runs wait for the user to approve the cost estimate ([phase6-plan.md §7](phase6-plan.md#7-cost-estimate-for-paid-voice-testing-for-approval)).
+**Phase 6 (voice) in progress.** Approved 2026-12-09 with the bridge architecture (ADR-018). Everything that can be built and tested without paid speech is done.
+
+Paid validation is re-planned to a hard ₹40 cap: ₹45 of credit is left and ₹5 is kept as a buffer. The test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)) waits for the user's approval; no paid call has been made.
 
 Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)).
 
@@ -209,7 +211,12 @@ Phase 5 is complete: all exit criteria met ([eval/2026-12-09-phase5-final.md](ev
     - `voice/pipeline.py`: SmallWebRTC, Saaras v4 codemix with keyterms, the user aggregator for VAD and Smart Turn (`stop_secs` 1.2 s), the bridge, Bulbul v3. There is no Pipecat LLM service.
     - `voice/report.py`: p50 and p95 per stage, from per-turn `latency` events.
   - **Parity, controlled:** 7 scripts are identical in text and voice (words, tools, database). A barge-in on the read-back blocks the order until it is heard in full.
-  - **Suite: 453 passing.** Bridge tests use real Pipecat frames with a fake TTS and output that play silence in real time; they were stable across 3 reruns.
+  - **Suite: 489 passing** (453 before the ₹40 re-plan). Bridge tests use real Pipecat frames with a fake TTS and output that play silence in real time; they were stable across 3 reruns.
+  - **Paid validation re-planned to a ₹40 cap** (₹45 left, ₹5 buffer). The plan is 8 calls: bring-up, S1–S6 two per language, and a reserve; planned spend is about ₹25.
+    - `voice/meter.py`: a pessimistic meter (STT for the whole connection, every TTS character, highest LLM price), a gate that refuses any call that could cross ₹40, per-call limits of 150 s and 1,200 characters (the reply in progress finishes; then hang-up), and a ledger with dashboard reconciliation.
+    - `voice/live_matrix.py` holds the scripts. `voice/scorecard.py` scores each call from the database with no LLM: H1–H12, scenario checks, voice checks, STT word error rate and numbers, STT language, interruptions, latency, cost.
+    - Offline rehearsal: all 7 scripts pass through the core and the voice pipeline. The A0 barge-in is proven, and so is the early-yes race.
+    - Recorded transcripts: 13 Phase 5 real-LLM calls of S1–S6 replay identically in text and voice.
   - **Not measured yet (needs paid runs):**
     - all latency figures;
     - turn-stop tuning;
@@ -328,6 +335,6 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. The user approves (or resizes) the paid voice testing in [phase6-plan.md §7](phase6-plan.md#7-cost-estimate-for-paid-voice-testing-for-approval). The recommendation is about 32 calls at about ₹5 each, about ₹160, with a cap of ₹175. The smaller option is 12 calls for about ₹60.
-2. Write the six-scenario checklist (plan item 11): what the retailer says, what must be heard, what the database must show.
-3. Bring-up calls (batch A): first connection, turn stop, echo with speakers, STT language and keyterms. Then the scenarios (batch B), the latency report and any fixes, each re-run (batch C).
+1. The user approves the ₹40 test matrix ([eval/voice-live/matrix.md](eval/voice-live/matrix.md)), and decides whether to spend about ₹1.2 on a real-LLM text rehearsal of the 7 scripts first.
+2. Call A0-hi (bring-up), score it, and reconcile with the dashboard balance. Then S1–S6, then the reserve only for a business-critical regression.
+3. Write up the live results honestly, with the sample's limits, and close Phase 6.
