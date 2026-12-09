@@ -81,7 +81,7 @@ MATRIX: list[LiveCall] = [
     ),
     LiveCall(
         "S2-en", "Out-of-stock product, substitute accepted (inventory integration)", "R047", "en",
-        [("Yes, this is Royal General Store. Please speak in English.", EN),
+        [("Yes, speaking. Please speak in English.", EN),  # live S2-en #1: STT heard the shop name as another shop
          ("I need 10 packs of Saffola Gold 1 litre.", EN),
          ("Okay, give me 10 packs of Saffola Active 1 litre instead. That is all.", EN),
          ("Yes yes, okay.", EN),

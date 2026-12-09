@@ -88,3 +88,21 @@ R1 was rehearsed first with the real LLM, in text, for ₹0.29. It passed: "2 �
 **Cost: ₹2.50** (STT ₹0.44 for 53 s, TTS ₹1.51 for 502 characters, LLM ₹0.17 for 7 requests), with tax.
 
 **Recording:** `recordings/R1-hi-cdfc95c6-800b-4aa6-8ef8-7df3666b5e96.wav`.
+
+## Call 3: S2-en, attempt 1 (2026-12-09 22:59, R047, session `83cbd743`): ended at identity
+
+**What happened:**
+
+1. The opening asked "क्या मेरी बात Royal General Store से हो रही है?". The tester said "Yes, this is Royal General Store".
+2. Saaras transcribed it as **"Yes, this is Suraj Green Store."**
+3. The agent called `confirm_identity(wrong_party)`, disclosed nothing, and the backend closed the call as **WRONG_PARTY**.
+4. The LLM's own "wrong number" sentence was suppressed in favour of the template.
+
+**Assessment:**
+
+- The identity safety rule (H5/H6) behaved correctly on the transcript it received.
+- This is a **speech-recognition miss on a proper noun** (a shop name), not an agent bug. It is noted as a production risk: shop names should be in the STT keyterms per call, or the identity question should accept a plain "yes, speaking".
+
+**Cost:** ₹0.72 (14.9 s). **Recording:** `recordings/S2-en-83cbd743-e54c-4261-95fc-38a6bd11e213.wav`.
+
+**Retry:** the same scenario, with first line "Yes, speaking. Please speak in English."
