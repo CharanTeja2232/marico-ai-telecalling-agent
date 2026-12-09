@@ -4,9 +4,11 @@ The demo shows the agent handling the three surprise scenarios the panel picks, 
 
 ## Before the demo (10 minutes)
 
-1. **Check the credit.** Each live voice call is estimated at about ₹3.5, so three scenarios need about ₹11–12 of Sarvam credit. Actual metered costs per call are in `docs/eval/voice-live/ledger.jsonl`.
-
-   The spend gate refuses a call that could cross `cap_inr` in `config/voice_budget.yaml`. For the demo, set `credits_at_start_inr` and `cap_inr` to match the credit you actually have.
+1. **Check the credit.** A ₹12 demo reserve is protected in `config/voice_budget.yaml`: validation calls could never use it.
+   - Each demo call must have ₹10.53 of worst case free before it starts, under the ₹40 cap. The ₹12 reserve on its own therefore **guarantees one** demo call.
+   - Three demo calls need about ₹17.7 left under the cap: ₹10.53 + 2 × ₹3.6.
+   - The planned validation leaves more than that. Every start of the voice server prints exactly how many demo calls the gate will admit.
+   - Actual metered costs are in `docs/eval/voice-live/ledger.jsonl`.
 
 2. **Start the database and seed the workbook data.** Seeding resets stock, so every scenario starts from the workbook state:
 
@@ -53,8 +55,10 @@ For each scenario the panel picks, start the voice server for the matching retai
 Start the voice server (shown on each brief in the dashboard too), then open http://localhost:7860/client:
 
 ```bash
-.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R047 --label demo-S2
+.venv/bin/python -m salesagent.voice.pipeline -t webrtc --retailer R047 --label demo-S2 --demo --record
 ```
+
+`--demo` lets the call use the protected demo reserve. `--record` saves a stereo WAV of the call in `docs/eval/voice-live/recordings/`: local, no API cost, and not committed to git.
 
 Reseed between scenarios that order the same stock.
 
@@ -73,7 +77,10 @@ Reseed between scenarios that order the same stock.
 
 Worth showing once, in any scenario: **talk over the read-back.** The agent reads it again, because an order is placed only on a yes given after a read-back heard in full.
 
-**If voice fails** (network or credit): the dashboard's "Start text call" runs the same agent core with the real LLM, about ₹0.2 a call, so the scenario can still be shown.
+**If voice fails** (network or credit), there are two fallbacks:
+
+- **Recorded calls:** play the WAV recordings of the live validation calls (`docs/eval/voice-live/recordings/`) and show the same calls on the dashboard. Their transcripts, tool trace, orders and costs stay in the database and in `docs/eval/voice-live/results.jsonl`.
+- **Text call:** the dashboard's "Start text call" runs the same agent core with the real LLM, about ₹0.2 a call.
 
 ## 3. How it works (5 minutes)
 

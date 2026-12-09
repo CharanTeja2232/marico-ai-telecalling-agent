@@ -26,6 +26,23 @@ The evidence files are:
 - `text-rehearsal.jsonl`: scored rehearsal calls with full events;
 - `results.jsonl`: scored live calls.
 
+## 0. Revised on 2026-12-09: ₹12 kept for the final demo
+
+The user chose to keep ₹12 of credit for the final demo and not top up. Live validation is reduced to:
+
+- **A0-hi**;
+- **S2-en, S4-te and S3-hi**, one scenario per language plus the riskiest; S1-hi, S5-en and S6-te are **text-tested only** (rehearsal and simulation);
+- R1 only for a business-critical regression.
+
+**How the gate protects the reserve:**
+
+- Validation calls may push total spend only to **₹28** (₹40 − ₹12). `--demo` calls may use the full **₹40**.
+- The ₹10.53 worst-case admission rule applies to every call, unchanged.
+- With ₹12 alone, the gate guarantees **one** demo call: after it, about ₹8.40 remains, less than ₹10.53.
+- **Three** demo calls need about ₹17.7 left under the cap (₹10.53 + 2 × ₹3.6). The planned validation (about ₹16–17 including the rehearsal) leaves about ₹23, enough for three.
+- Every server start prints both figures.
+- Calls are recorded locally (`--record`) as a demo fallback.
+
 ## 1. The calls
 
 **Basis for each estimate:**

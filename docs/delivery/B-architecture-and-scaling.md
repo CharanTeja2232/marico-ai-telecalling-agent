@@ -79,6 +79,8 @@ An unanswered attempt costs about ₹0.3, which is ring time on telephony. That 
 
 ## 3. Capacity for 5 lakh outlets a day
 
+Every number in this section and in §2 is recomputed from its inputs by `scripts/capacity.py`; change an assumption there to see its effect. Cross-checked on 2026-12-09, all figures agree within the rounding shown.
+
 **Inputs (all assumed):**
 
 - 5,00,000 outlets dialled a day.
