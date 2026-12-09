@@ -22,7 +22,7 @@ No paid API calls were made during the audit.
 
 ## 1. Executive summary
 
-**Verdict: READY WITH LIMITATIONS.** No P0 blockers remain.
+**Verdict: READY WITH LIMITATIONS.** No P0 blockers remain. Approved by the user on 2026-12-09; development is frozen at this version.
 
 **What the prototype is.** A working AI voice agent. It:
 
@@ -228,6 +228,7 @@ Key to the "Blocks?" column: **No** = not a blocker.
 | F2 | P1 | Study guide and revision sheet said ~70 voice workers; the correct figure is 80 for 4,000 lines at an assumed 50 each | **Fixed;** PDFs rebuilt |
 | F3 | P1 | `openai` and `uvicorn` imported but undeclared (they came only via the voice extra) | **Fixed** in `pyproject.toml` |
 | F4 | P1 | Test counts inconsistent across the README, slides and guide (496 / 500+) | **Fixed:** 542 everywhere |
+| F18 | P1 | The demo guide said the live calls stay on the dashboard, but `--reseed` drops call history and the database has been reseeded since. It also invited a live barge-in without noting it is offline-proven only. The cost line was a single ₹4.5 figure | **Fixed** in `docs/delivery/demo.md` at freeze: the fallback is the WAVs plus the committed `results.md`, `results.jsonl` and `ledger.jsonl`; barge-in labelled not yet live; cost range |
 | F5 | P1 (disclosed) | The read-back barge-in is not live-validated | Proven offline (bridge tests, parity, rehearsals); stated on slide 5 and in the results. Needs one paid call to close |
 | F6 | P1 (disclosed) | The "half litre" fix is not live-validated | 29 + 7 offline tests and a real-LLM rehearsal; disclosed |
 | F7 | P1 (disclosed) | S1, S3, S5 and S6 have no live voice run | Simulation 6/6 each plus text rehearsal; disclosed |

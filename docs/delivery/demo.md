@@ -75,11 +75,14 @@ Reseed between scenarios that order the same stock.
 - cases (the complaint) and callbacks (the time agreed);
 - the latency of each turn (speech end → first audio) and the call's metered cost.
 
-Worth showing once, in any scenario: **talk over the read-back.** The agent reads it again, because an order is placed only on a yes given after a read-back heard in full.
+Worth showing once, in any scenario: **talk over the read-back.** The agent should read it again, because an order is placed only on a yes given after a read-back heard in full. This is proven in offline tests but **has not yet been exercised in a live call**, so treat the demo as its first live check.
 
 **If voice fails** (network or credit), there are two fallbacks:
 
-- **Recorded calls:** play the WAV recordings of the live validation calls (`docs/eval/voice-live/recordings/`) and show the same calls on the dashboard. Their transcripts, tool trace, orders and costs stay in the database and in `docs/eval/voice-live/results.jsonl`.
+- **Recorded calls:** play the WAV recordings of the live validation calls (`docs/eval/voice-live/recordings/`; local only, not in git) alongside their write-ups in `docs/eval/voice-live/results.md`.
+  - Transcripts, scorecards, orders and costs are committed in `results.jsonl` and `ledger.jsonl`.
+  - Those calls are **not** on the dashboard: `--reseed` drops every table, including call history, and the database has been reseeded since.
+  - To show a call on the dashboard, make a new one.
 - **Text call:** the dashboard's "Start text call" runs the same agent core with the real LLM, about ₹0.2 a call.
 
 ## 3. How it works (5 minutes)
@@ -100,5 +103,5 @@ Worth showing once, in any scenario: **talk over the read-back.** The agent read
    - live voice calls: `docs/eval/voice-live/`.
 4. **Scale** ([B-architecture-and-scaling.md](B-architecture-and-scaling.md)):
    - about 4,000 concurrent lines at the 17:00–19:00 peak for 5 lakh outlets a day;
-   - about ₹4.5 per connected call at list prices, ₹1.5–2 with the levers;
+   - about ₹4.5–5.7 per connected call at list prices (simulation-based to live-sample-based), ₹1.5–2 with the levers;
    - the rollout plan.
