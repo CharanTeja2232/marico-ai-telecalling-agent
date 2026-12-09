@@ -106,9 +106,13 @@ MATRIX: list[LiveCall] = [
         [("అవును, మోడర్న్ జనరల్ స్టోర్.", TE),
          ("Parachute Advansed Jasmine 200 ml 5 పీసులు, Parachute Advansed Aloe Vera 200 ml 6 పీసులు కావాలి.", TE),
          ("క్షమించండి, Jasmine 8 పీసులు చేయండి. Aloe Vera 6 అలాగే ఉంచండి. అంతే.", TE),
+         ("అవును అవును.", TE),
          ("అవును, ఆర్డర్ ప్లేస్ చేయండి.", TE)],
         _expect("S4", "hi"), scenario="S4",  # S4 had no Telugu variant in Phase 5; same expectations
-        cue={2: "before the agent reads the order back"},
+        cue={2: "before the agent reads the order back",
+             3: "while the read-back is still playing, right after you hear Jasmine",
+             4: "after the order has been read out again in full"},
+        voice={"readback_interrupted": True},  # the last live call: carries the barge-in R1 and S2-en didn't reach
     ),
     LiveCall(
         "S6-te", "Refuses today, agrees to a callback (conversational intelligence)", "R014", "te",

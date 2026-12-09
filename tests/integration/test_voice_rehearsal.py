@@ -65,7 +65,7 @@ STEPS = {
               call(item("P004", 5, "piece", "Parachute Advansed Jasmine 200 ml 5 పీసులు")),
               call(item("P005", 6, "piece", "Parachute Advansed Aloe Vera 200 ml 6 పీసులు")),
               say("సరే, నోట్ చేశాను. ఇంకా ఏమైనా?"),
-              call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), RB, confirm(3)],
+              call(item("P004", 8, "piece", "Jasmine 8 పీసులు")), RB, confirm(3), confirm(3)],
     "R1-hi": [ID, say("जी, आपने Saffola Gold 5 litre आखिरी बार 4 हफ्ते पहले लिया था। क्या अभी उसके 6 पीस चाहिए?"),
               call(item("P007", 2, "5 litre pack", "2 पीस")), say("ठीक है, 2 पीस। और कुछ?"),
               call(item("P001", 5, "पीस", "Parachute आधा लीटर वाले 5 पीस")), say("जी।"),
@@ -104,7 +104,7 @@ def test_every_live_call_has_a_rehearsal_and_the_matrix_is_two_calls_per_languag
 @pytest.mark.parametrize("call_id", [c.id for c in MATRIX])
 def test_the_live_script_passes_offline(call_id, factory, rules):
     live = BY_CALL[call_id]
-    barge = call_id in ("A0-hi", "R1-hi", "S2-en")
+    barge = call_id in ("A0-hi", "R1-hi", "S2-en", "S4-te")
     conv, bridge = rehearse(factory, rules, live, audio_s=1.0 if barge else 0.3, gap=2.6 if barge else 1.4)
     card = score(factory, live, conv.session_id)
     assert card["passed"], render(card)

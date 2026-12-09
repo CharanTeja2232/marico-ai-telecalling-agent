@@ -106,3 +106,20 @@ R1 was rehearsed first with the real LLM, in text, for ₹0.29. It passed: "2 �
 **Cost:** ₹0.72 (14.9 s). **Recording:** `recordings/S2-en-83cbd743-e54c-4261-95fc-38a6bd11e213.wav`.
 
 **Retry:** the same scenario, with first line "Yes, speaking. Please speak in English."
+
+## Call 4: S2-en, attempt 2 (2026-12-09 23:00, R047, session `f33e1779`): out-of-stock scenario passed
+
+**Live result: ORDER_PLACED, ₹1,560, Saffola Active 1 litre × 10.**
+
+- **Every scenario check passed:**
+  - Saffola Gold 1 L reported out of stock (`check_item` P006);
+  - Saffola Active offered and accepted;
+  - Saffola Gold never ordered;
+  - outcome ORDER_PLACED.
+- **Language:** "Please speak in English" led to `set_language(en-IN)`. Every later reply, the read-back and the goodbye were in English.
+- **Order flow:** the read-back played **in full** (`completed`), then "Yes, place the order." led to the commit, and the goodbye was a backend template. All of H1–H12 held.
+- **Barge-in:** not exercised. The tester spoke after the read-back ended, so it moves into S4-te, the last validation call.
+- **Speech to text:** "10" was transcribed as "ten" and "1" as "one", parsed correctly. "Yes yes, okay" became "Yes, S okay", still understood as acceptance.
+- **Latency (n = 5):** p50 **1,060 ms**, p95 **2,231 ms**.
+- **Cost:** **₹4.21** (STT ₹0.59 for 71.5 s, TTS ₹2.70 for 900 characters, LLM ₹0.28).
+- **Recording:** `recordings/S2-en-f33e1779-503e-40b8-b2c3-8ab4820c73d1.wav`.
