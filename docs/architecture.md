@@ -19,7 +19,7 @@ How the system fits together and how a call flows through it. Schema, tool contr
     - pitch cap;
     - a one-shot language rewrite.
 
-    Plus the request ledger (`agent/requests.py`, ADR-017). **Phase 5 complete (2026-12-09).** Phase 6 is proposed in [phase6-plan.md](phase6-plan.md), awaiting review.
+    Plus the request ledger (`agent/requests.py`, ADR-017). **Phase 5 complete (2026-12-09).** **Phase 6 (voice) approved 2026-12-09, in progress** ([phase6-plan.md](phase6-plan.md), ADR-018).
 - **Designed, not built:** everything else below.
 
 ## 1. Components
@@ -33,12 +33,15 @@ flowchart LR
     end
 
     subgraph During the call
-        R((Retailer)) <-->|audio, WebRTC / telephony| VP[voice: Pipecat pipeline]
-        VP <-->|tool calls, transcripts, stage changes| BR[voice bridge]
-        BR <--> CORE[agent core: stages, tools, prompts, read-back, confirmation, language]
+        R((Retailer)) <-->|audio, WebRTC| VP[voice: Pipecat pipeline<br/>transport, VAD, turn stop, STT, TTS, playback]
+        VP -->|final transcript + language| BR[voice bridge]
+        BR -->|Say list: template / llm text| VP
+        VP -.->|playback started / finished / interrupted| BR
+        BR <-->|handle one turn| CORE[agent core: Conversation, stages, tools, guards, ledger, read-back, confirmation, language]
         CORE --> DOM[domain: catalog, inventory, cart, orders, cases]
         DOM <--> DB
-        VP <-->|STT / LLM / TTS| SV[Sarvam APIs]
+        VP <-->|STT, TTS| SV[Sarvam Saaras / Bulbul]
+        CORE <-->|LLM| SVL[Sarvam LLM]
     end
 
     subgraph Post-call
@@ -47,7 +50,39 @@ flowchart LR
     end
 ```
 
+The LLM is called only by the agent core; Pipecat never sees tools or prompts ([ADR-018](decisions.md#adr-018-voice-pipecat-owns-audio-and-turns-the-agent-core-owns-the-turn)).
+
 Dependencies point one way: `domain` ← `recommend` ← `agent` ← `voice` / `api` / `eval`. The agent core never imports Pipecat ([ADR-002](decisions.md#adr-002-pipecat-for-voice-framework-free-agent-core-no-langgraph)). That's why the text runner, the scenario simulator and the voice bridge can all drive the same logic.
+
+## 1a. Voice path (Phase 6, ADR-018)
+
+One turn, from the retailer's last word to the agent's first meaningful audio:
+
+```mermaid
+sequenceDiagram
+    participant Mic as Browser mic
+    participant P as Pipecat: VAD + turn stop + Saaras STT
+    participant B as Bridge (asyncio)
+    participant W as Worker thread
+    participant C as Conversation (agent core)
+    participant T as Bulbul TTS + playback
+
+    Mic->>P: audio frames
+    P->>P: retailer stops speaking (VAD), turn judged complete
+    P->>B: final transcript + language
+    B->>B: drop duplicates / echo of the bot's own words; one turn at a time
+    B->>W: run handle(text, language) off the event loop
+    W->>C: LLM rounds, tools, guards (blocking I/O)
+    Note over B,T: filler phrase only if nothing is ready after 700 ms
+    C-->>W: Say list (templates and LLM text)
+    W-->>B: result
+    B->>T: speak each Say (read-back tagged)
+    T-->>B: playback started / finished / interrupted
+    B->>C: read-back marked completed only when its audio finished uninterrupted
+```
+
+- **Single source of truth:** state, tools and business rules live only in `Conversation`. The bridge holds no business state. It holds only plumbing: the current turn, what is being spoken, and timing.
+- **Latency is measured per stage:** STT finalisation, agent processing (LLM rounds, tools, language rewrite) and TTS time to first audio. The headline figure is the end of the retailer's speech to the first meaningful audio (fillers excluded, ADR-012).
 
 ## 2. Call lifecycle
 
@@ -72,7 +107,7 @@ sequenceDiagram
     end
     R->>A: "bas itna hi"
     L->>A: request_readback()
-    A->>R: deterministic read-back of cart v3 (spoken verbatim, stage CONFIRM)
+    A->>R: deterministic read-back of cart v3 (spoken verbatim, stage CONFIRM; in voice it counts only once its audio has played to the end without interruption)
     R->>A: "haan, confirm"
     L->>A: confirm_order(v3)
     A->>A: checks: read-back completed, reply after it, words + meaning + content agree

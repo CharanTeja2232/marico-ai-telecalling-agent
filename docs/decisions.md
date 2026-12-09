@@ -387,3 +387,33 @@ Each record states the context, the alternatives considered, the decision, why, 
   - negatives: the retailer's own manager, "sales are slow", read-back corrections, plain re-orders.
 
   Verification runs are in `docs/eval/`.
+
+## ADR-018: Voice: Pipecat owns audio and turns, the agent core owns the turn
+
+- **Status:** Accepted, 2026-12-09, with the Phase 6 plan review. It revises the build plan's Phase 6 wording ("core tools registered with Pipecat").
+- **Context:**
+  - The Phase 0 spike ran the LLM inside Pipecat, using `LLMContext` and Pipecat's function calls.
+  - Since then Phase 5 put every business guarantee into the framework-free `Conversation`: backend-authorised outcomes (ADR-016), suppression of text written alongside tool calls, the claim and offer guards, the request ledger (ADR-017), the gates, and the language rewrite.
+  - That core was evaluated at 96% of valid calls with zero hard-invariant violations.
+  - Re-implementing its loop as Pipecat function calls would create a second source of truth, and the evaluation would no longer describe the voice agent.
+- **Alternatives:**
+  - Pipecat's LLM service with our tools registered: streaming, but logic duplicated or bypassed.
+  - The core inside a custom Pipecat LLM service: still couples the core to Pipecat's context and tool-call plumbing.
+  - A thin bridge processor that hands each final transcript to `Conversation.handle` and speaks what it returns.
+- **Decision: the bridge.**
+  - Pipecat owns the transport, voice-activity detection, turn stopping, Saaras STT, Bulbul TTS and playback.
+  - The bridge serialises turns (one `handle` at a time).
+  - It runs `handle` off the event loop in a worker thread, because it is blocking network and database I/O.
+  - It speaks the returned `Say`s with `TTSSpeakFrame`.
+  - It reports playback back to the core: a read-back is `completed` only after its audio finished without interruption, and an interrupted one cannot be confirmed.
+  - It drops duplicate transcripts and the bot's own echo, and ends the session on disconnect.
+  - No Pipecat LLM service is in the pipeline.
+- **Rationale:**
+  - One source of truth for state and tool execution.
+  - The Phase 5 evaluation stays valid for voice, so a text/voice parity test can be exact.
+  - The core stays testable without audio.
+- **Trade-offs:**
+  - No token streaming: the first audio waits for the turn's final LLM round. Phase 5 measured each round at p50 0.23 s and p95 0.5 s, and tool turns take 2–3 rounds.
+  - D4 language rewrites add their own latency.
+  - Per the user, no streaming optimisation is added until this non-streaming version is correct and measured.
+- **Evidence:** To be added from Phase 6: per-stage latency (end of speech → first meaningful audio p50/p95), parity results, and the live test of the six surprise scenarios.
