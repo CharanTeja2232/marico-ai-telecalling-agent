@@ -65,13 +65,15 @@ def main() -> None:
         ("LLM requests a second (design)", f"{llm_s:,.0f}"),
         ("prompt tokens a second (design)", f"{tokens_s:,.0f}"),
         ("TTS characters a second (design)", f"{tts_chars_s:,.0f}"),
-        ("voice workers (design)", f"{design_conv / CALLS_PER_WORKER:,.0f}"),
+        ("voice workers for 4,000 design lines (before redundancy)", f"{4000 / CALLS_PER_WORKER:,.0f}"),
         ("Postgres rows a second (6 per turn)", f"{turns_s * 6:,.0f}"),
         ("orders a day / a second at peak", f"{orders:,.0f} / {PEAK_WINDOW_SHARE * orders / (PEAK_WINDOW_MIN * 60):.1f}"),
         ("cost per connected call, list prices, GST", f"₹{per_call:.2f}"),
         ("cost per unanswered attempt", f"₹{per_unanswered:.2f}"),
         ("cost a day at list prices", f"₹{per_day / 1e5:.1f} lakh"),
         ("cost per order at list prices", f"₹{per_day / orders:.1f}"),
+        ("cost a month at list prices (30 days)", f"₹{per_day * 30 / 1e7:.1f} crore"),
+        ("cost a day at ₹1.5-2 per connected call (levers)", f"₹{connected * 1.5 / 1e5:.1f}-{connected * 2 / 1e5:.1f} lakh"),
     ]
     for name, value in rows:
         print(f"{name:45} {value}")

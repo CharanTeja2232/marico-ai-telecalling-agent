@@ -31,3 +31,32 @@ th { background: #0b2545; color: #fff; font-weight: 600; }
 .arrow { width: 26pt; display: flex; align-items: center; justify-content: center; color: #8a94a6; font-size: 18pt; }
 .b1 { background: #3a506b; } .b2 { background: #1c7293; } .b3 { background: #0b5cad; } .b4 { background: #0b2545; } .b5 { background: #5c677d; }
 .band { margin-top: 10pt; border-radius: 9px; background: #eef4ff; border: 1px solid #c7d7fe; padding: 8pt 12pt; font-size: 10.8pt; color: #1d2939; }
+/* refinements */
+.metrics { display: grid; gap: 12pt; }
+.m5 { grid-template-columns: repeat(5, 1fr); } .m4 { grid-template-columns: repeat(4, 1fr); }
+.metric { border-radius: 10px; padding: 10pt 12pt; background: #0b2545; color: #fff; }
+.metric .num { font-size: 28pt; font-weight: 700; line-height: 1.05; }
+.metric .lbl { font-size: 10pt; color: #c9d6ea; margin-top: 3pt; line-height: 1.3; }
+.metric.alt { background: #eef4ff; color: #0b2545; border: 1px solid #c7d7fe; } .metric.alt .lbl { color: #3d4a5c; }
+.repo { font-size: 12pt; font-weight: 600; color: #0b5cad; }
+.col-h { font-size: 12pt; font-weight: 700; padding: 6pt 10pt; border-radius: 8px 8px 0 0; color: #fff; }
+.col-b { border: 1px solid #dfe3ea; border-top: none; border-radius: 0 0 8px 8px; padding: 8pt 12pt; background: #fff; }
+.col-b li { font-size: 10.8pt; line-height: 1.38; margin-bottom: 4pt; }
+.col-b ul { margin: 0; padding-left: 14pt; }
+.g { background: #127a3e; } .a { background: #a15c00; } .n { background: #1c5d99; }
+.lean td { padding: 6pt 9pt; font-size: 11.5pt; } .lean td:first-child { font-weight: 600; color: #0b2545; width: 18%; }
+.lean td:nth-child(2) { width: 30%; }
+svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+/* readability pass */
+.roomy .card li, .roomy .card p { font-size: 13pt; line-height: 1.42; }
+.roomy .card h3 { font-size: 15pt; }
+.roomy .col-b li { font-size: 13.2pt; line-height: 1.45; margin-bottom: 6pt; }
+.roomy .col-h { font-size: 14pt; padding: 8pt 12pt; }
+.roomy .band { font-size: 12.5pt; padding: 10pt 14pt; }
+.roomy .metric .num { font-size: 34pt; } .roomy .metric .lbl { font-size: 11.5pt; }
+.roomy .metric { padding: 13pt 14pt; }
+.lean td { padding: 9pt 10pt; font-size: 14pt; } .lean th { font-size: 13pt; padding: 8pt 10pt; }
+.roomy table td { font-size: 12.5pt; padding: 7pt 8pt; } .roomy table th { font-size: 12.5pt; }
+.roomy .metric .num.sm { font-size: 27pt; }
+.tight table td { font-size: 11.5pt; padding: 5pt 7pt; } .tight table th { font-size: 11.5pt; padding: 5pt 7pt; }
+.tight .col-b li { font-size: 12pt; line-height: 1.38; margin-bottom: 3pt; } .tight .col-h { font-size: 13pt; padding: 6pt 10pt; }

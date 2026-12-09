@@ -2,83 +2,176 @@
 <html lang="en"><head><meta charset="utf-8"><title>Marico AI Telecalling Agent: solution presentation</title>
 <link rel="stylesheet" href="slides.css"></head><body>
 
-<section class="slide">
+<!-- 1 -->
+<section class="slide roomy">
   <div class="kicker">Marico AI Sales Transformation · build challenge</div>
-  <h1>An AI sales representative that calls kirana retailers</h1>
-  <p class="lede">A working voice agent that phones a retailer in Hindi, English or Telugu. It recommends what is due from their purchase history, checks live distributor stock and billing prices, and captures an order only after reading it back word for word and hearing an explicit yes. The order is then sent to the distributor's order system.</p>
-  <div class="cols c4">
-    <div class="card"><h3>Sells like a person</h3><ul><li>Confirms the shop before disclosing anything</li><li>"Your last Parachute order should have run out"</li><li>One cross-sell, at most two pitches, never re-offers after a no</li></ul></div>
-    <div class="card"><h3>Understands the retailer</h3><ul><li>Code-mixed Hindi, English, Telugu; switches language</li><li>"आधा लीटर", "dozen", "10 boxes" (asks, never guesses)</li><li>Changes mid-order, complaints, "not today"</li></ul></div>
-    <div class="card"><h3>Safe by construction</h3><ul><li>Prices, stock and outcomes come from the backend, never the LLM</li><li>Read-back must be <i>heard in full</i>; a barge-in voids it</li><li>Do-not-call honoured at once</li></ul></div>
-    <div class="card"><h3>Evidence</h3><p><span class="big">96.3%</span> of valid simulated calls passed, <b>0</b> hard-invariant violations<span class="tag meas">measured</span></p><p>Fresh holdout 13/14 · 542 automated tests · live orders in Hindi, English, Telugu</p></div>
+  <h1>An AI sales representative that calls every kirana retailer</h1>
+  <div class="cols c2" style="gap:18pt; margin-top:10pt">
+    <div class="card" style="background:#fff5f5; border-color:#f4c7c7">
+      <h3 style="color:#9b1c1c">The business problem</h3>
+      <ul>
+        <li><b>Limited reach:</b> a telecaller completes roughly 100 calls a day, so many outlets are not called when they need stock</li>
+        <li><b>Missed replenishment:</b> retailers run out between visits and orders are lost to timing</li>
+        <li><b>Missed cross-sell:</b> calls are transactional, so assortment expansion rarely happens</li>
+        <li><b>Many languages:</b> one script cannot serve retailers across states and languages</li>
+      </ul>
+    </div>
+    <div class="card" style="background:#f2f8ff; border-color:#c7d7fe">
+      <h3>What we built: a working voice agent</h3>
+      <ul>
+        <li>Calls in <b>Hindi, English or Telugu</b>; confirms the shop before disclosing anything</li>
+        <li>Recommends what is <b>due</b> from purchase history, after checking <b>live distributor stock</b>, plus one cross-sell</li>
+        <li>Understands "आधा लीटर", "dozen", mid-order changes; asks when "10 boxes" is ambiguous</li>
+        <li>Reads the order back word for word, places it only on an <b>explicit yes</b>, sends it to the distributor's OMS</li>
+      </ul>
+    </div>
   </div>
-  <div class="foot"><span>Synthetic data · prototype</span><span>1 / 5</span></div>
+  <div class="metrics m5" style="margin-top:16pt">
+    <div class="metric"><div class="num">96.3%</div><div class="lbl">valid simulated calls passed (baseline 44%)</div></div>
+    <div class="metric"><div class="num">0</div><div class="lbl">hard-invariant violations (baseline 20)</div></div>
+    <div class="metric"><div class="num">13/14</div><div class="lbl">fresh holdout calls passed (unseen scenarios)</div></div>
+    <div class="metric"><div class="num">3</div><div class="lbl">live voice orders placed, in Hindi, English and Telugu</div></div>
+    <div class="metric"><div class="num">542</div><div class="lbl">automated tests passing</div></div>
+  </div>
+  <p class="repo" style="margin-top:12pt">github.com/CharanTeja2232/marico-ai-telecalling-agent</p>
+  <div class="foot"><span>Synthetic data · prototype · "100 calls a day" is an assumption for illustration</span><span>1 / 5</span></div>
 </section>
 
-<section class="slide">
+<!-- 2 -->
+<section class="slide roomy">
   <div class="kicker">Solution architecture</div>
-  <h1>Pipecat handles audio; a tested agent core handles every decision</h1>
-  <div class="flow">
-    <div class="box b1"><b>Retailer</b>Browser call (WebRTC) today<br>SIP / PSTN telephony next</div>
-    <div class="arrow">⇄</div>
-    <div class="box b2"><b>Voice layer (Pipecat)</b>Silero VAD + Smart Turn<br>Saaras v4 speech-to-text<br>Bulbul v3 text-to-speech</div>
-    <div class="arrow">⇄</div>
-    <div class="box b3"><b>Voice bridge</b>One turn at a time<br>Read-back heard in full?<br>Barge-in, echo, duplicates<br>Spend meter and gate</div>
-    <div class="arrow">⇄</div>
-    <div class="box b4"><b>Agent core</b>LLM converses and picks tools<br>Stage machine: VERIFY → ORDER ⇄ CONFIRM → END<br>Guards, templates, request ledger</div>
-    <div class="arrow">⇄</div>
-    <div class="box b5"><b>Postgres</b>Retailers, catalogue, live stock, prices, carts, orders, events</div>
-  </div>
-  <div class="cols c3">
-    <div class="card"><h3>Before the call</h3><p>The <b>scheduler</b> decides who to call and when: due value, preferred window, do-not-call, attempts, language. A <b>call brief</b> per retailer: what is due, how much, cross-sell, out-of-stock substitutes.</p></div>
-    <div class="card"><h3>During the call</h3><p>The LLM talks; <b>10 typed tools</b> do the work. Each stage limits what the LLM may do. Backend <b>templates</b> say every consequential sentence (read-back, order placed, callback time, complaint noted). <b>Guards</b> remove unbacked claims.</p></div>
-    <div class="card"><h3>After the call</h3><p>The order commits in <b>one transaction</b> (lock stock, re-check price, decrement, write the order). An <b>outbox</b> sends it to the OMS with an Idempotency-Key and retries. Everything shows on the <b>dashboard</b>.</p></div>
-  </div>
-  <div class="band"><b>Key decision (ADR-001/016/018):</b> hybrid, not a free agent. If an error would cost money, consent or trust, code owns it. The LLM converses; deterministic code decides, validates and speaks the outcome. The same core runs text, simulation and voice, so the evaluation describes the voice agent.</div>
-  <div class="foot"><span>Diagrams: docs/architecture.md · decisions: docs/decisions.md (ADR-001 to 019)</span><span>2 / 5</span></div>
+  <h1>The LLM converses; deterministic code decides</h1>
+  <svg viewBox="0 0 1200 400" width="100%" style="display:block; margin-top:4pt">
+    <defs><marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#667085"/></marker>
+      <marker id="al" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#667085"/></marker></defs>
+    <text x="0" y="14" font-size="13" fill="#667085" font-weight="600">LIVE CALL (one per retailer call)</text>
+    <rect x="0" y="30" width="120" height="120" rx="10" fill="#3a506b"/>
+    <text x="60" y="78" fill="#fff" font-size="16" font-weight="700" text-anchor="middle">Retailer</text>
+    <text x="60" y="100" fill="#dbe4f0" font-size="12" text-anchor="middle">browser call</text>
+    <text x="60" y="116" fill="#dbe4f0" font-size="12" text-anchor="middle">(phone: next)</text>
+    <line x1="122" y1="90" x2="158" y2="90" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)" marker-start="url(#al)"/>
+    <rect x="160" y="30" width="220" height="120" rx="10" fill="#1c7293"/>
+    <text x="270" y="56" fill="#fff" font-size="16" font-weight="700" text-anchor="middle">Voice pipeline (Pipecat)</text>
+    <text x="270" y="82" fill="#e6f2f7" font-size="13" text-anchor="middle">Silero VAD + Smart Turn</text>
+    <text x="270" y="102" fill="#e6f2f7" font-size="13" text-anchor="middle">Saaras v4 speech-to-text</text>
+    <text x="270" y="122" fill="#e6f2f7" font-size="13" text-anchor="middle">Bulbul v3 text-to-speech</text>
+    <line x1="382" y1="90" x2="418" y2="90" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)" marker-start="url(#al)"/>
+    <rect x="420" y="30" width="200" height="120" rx="10" fill="#0b5cad"/>
+    <text x="520" y="56" fill="#fff" font-size="16" font-weight="700" text-anchor="middle">Voice bridge</text>
+    <text x="520" y="82" fill="#e6efff" font-size="13" text-anchor="middle">one turn at a time</text>
+    <text x="520" y="102" fill="#e6efff" font-size="13" text-anchor="middle">read-back heard in full?</text>
+    <text x="520" y="122" fill="#e6efff" font-size="13" text-anchor="middle">barge-in · echo · spend gate</text>
+    <line x1="622" y1="90" x2="658" y2="90" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)" marker-start="url(#al)"/>
+    <rect x="660" y="22" width="540" height="232" rx="12" fill="#f4f6fa" stroke="#0b2545" stroke-width="2"/>
+    <text x="930" y="44" fill="#0b2545" font-size="14.5" font-weight="700" text-anchor="middle">Agent core (plain Python; same code for text, simulation, voice)</text>
+    <rect x="680" y="58" width="230" height="92" rx="9" fill="#8a94a6"/>
+    <text x="795" y="82" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">LLM (Sarvam 105B)</text>
+    <text x="795" y="104" fill="#fff" font-size="13" text-anchor="middle">understands the retailer</text>
+    <text x="795" y="122" fill="#fff" font-size="13" text-anchor="middle">converses, proposes tool calls</text>
+    <text x="795" y="140" fill="#fff" font-size="13" text-anchor="middle">never prices or confirms</text>
+    <line x1="912" y1="104" x2="948" y2="104" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)" marker-start="url(#al)"/>
+    <rect x="950" y="58" width="230" height="92" rx="9" fill="#0b2545"/>
+    <text x="1065" y="82" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">Deterministic orchestration</text>
+    <text x="1065" y="104" fill="#dbe4f0" font-size="13" text-anchor="middle">stage machine · tools per stage</text>
+    <text x="1065" y="122" fill="#dbe4f0" font-size="13" text-anchor="middle">guards · backend templates</text>
+    <text x="1065" y="140" fill="#dbe4f0" font-size="13" text-anchor="middle">request ledger · yes-checks</text>
+    <line x1="1065" y1="152" x2="1065" y2="176" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)"/>
+    <rect x="680" y="178" width="500" height="64" rx="9" fill="#c1121f"/>
+    <text x="930" y="202" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">Backend tools (10, typed)</text>
+    <text x="930" y="224" fill="#fde8e8" font-size="13" text-anchor="middle">identity · cart (stock, MOQ, units) · read-back · confirm order · callback · case · DNC</text>
+    <text x="0" y="292" font-size="13" fill="#667085" font-weight="600">DATA AND INTEGRATION</text>
+    <rect x="160" y="302" width="220" height="64" rx="10" fill="#eef4ff" stroke="#0b5cad" stroke-width="1.5"/>
+    <text x="270" y="328" fill="#0b2545" font-size="15" font-weight="700" text-anchor="middle">Operator dashboard</text>
+    <text x="270" y="350" fill="#3d4a5c" font-size="12.5" text-anchor="middle">calls, orders, cases, cost</text>
+    <path d="M270,368 V388 H795 V370" fill="none" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)"/>
+    <text x="520" y="384" fill="#667085" font-size="12" text-anchor="middle">reads</text>
+    <rect x="420" y="302" width="210" height="64" rx="10" fill="#5c677d"/>
+    <text x="525" y="328" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">Scheduler + call briefs</text>
+    <text x="525" y="350" fill="#eef0f4" font-size="12.5" text-anchor="middle">who, when, what is due</text>
+    <line x1="632" y1="334" x2="678" y2="334" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)"/>
+    <rect x="680" y="302" width="230" height="64" rx="10" fill="#14213d"/>
+    <text x="795" y="328" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">PostgreSQL</text>
+    <text x="795" y="350" fill="#dbe4f0" font-size="12.5" text-anchor="middle">stock · prices · carts · orders · events</text>
+    <line x1="795" y1="244" x2="795" y2="300" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)" marker-start="url(#al)"/>
+    <text x="803" y="276" fill="#667085" font-size="12">one transaction per order</text>
+    <line x1="912" y1="334" x2="948" y2="334" stroke="#667085" stroke-width="2.5" marker-end="url(#ar)"/>
+    <rect x="950" y="302" width="230" height="64" rx="10" fill="#fff" stroke="#a15c00" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="1065" y="328" fill="#a15c00" font-size="15" font-weight="700" text-anchor="middle">Outbox → mock OMS</text>
+    <text x="1065" y="350" fill="#7a4a00" font-size="12.5" text-anchor="middle">Idempotency-Key · retries</text>
+  </svg>
+  <div class="band" style="margin-top:8pt"><b>Why hybrid, not a free agent or a rigid IVR:</b> the LLM handles what rules cannot, such as code-mixed speech, colloquial quantities and changes of mind. Code owns everything that costs money, consent or trust: prices, stock, the read-back, the "yes" check and every outcome sentence. Prompt-only rules failed in our baseline evaluation (20 hard violations, including "order placed" claims with no order); moving them into code took that to 0. <span class="small">ADR-001, 016, 018</span></div>
+  <div class="foot"><span>Dashed box = mock · github.com/CharanTeja2232/marico-ai-telecalling-agent · docs/architecture.md</span><span>2 / 5</span></div>
 </section>
 
-<section class="slide">
+<!-- 3 -->
+<section class="slide roomy">
   <div class="kicker">Technology stack</div>
-  <h1>Chosen by measurement in a Phase 0 spike</h1>
-  <table>
-    <tr><th style="width:17%">Layer</th><th style="width:27%">Choice</th><th>Why (measured where marked)</th></tr>
-    <tr><td>Voice framework</td><td>Pipecat 1.18 (Python)</td><td>Turn-taking, interruptions, streaming STT/TTS, telephony serializers for production</td></tr>
-    <tr><td>Speech-to-text</td><td>Sarvam Saaras v4, streaming, code-mix</td><td>Indic + Hinglish as spoken, per-utterance language detection, brand keyterms <span class="tag meas">p50 0.36 s live</span></td></tr>
-    <tr><td>Text-to-speech</td><td>Sarvam Bulbul v3, streaming</td><td>11 Indic languages, natural voice <span class="tag meas">first audio 0.24 s p50 live</span></td></tr>
-    <tr><td>Language model</td><td>sarvam-105b-conversations, behind a one-class adapter</td><td>96.3% strict on 36 multilingual tool-calling cases; full response p50 0.23 s <span class="tag meas">Phase 0</span>; provider swappable</td></tr>
-    <tr><td>Turn detection</td><td>Silero VAD + Smart Turn v3 (1.2 s fallback)</td><td>The default 3 s fallback made p95 3.9 s; now p95 2.77 s end-to-end over 31 live turns <span class="tag meas">live</span></td></tr>
-    <tr><td>Conversation logic</td><td>Framework-free agent core (no LangGraph)</td><td>One source of truth; testable without audio; ADR-002</td></tr>
-    <tr><td>Recommendations</td><td>Explainable rules (days of cover, caps, MOQ, stock, adjacency)</td><td>History is one summary row per SKU: rules beat ML here, and every suggestion has a reason (ADR-013)</td></tr>
-    <tr><td>Data &amp; ops</td><td>Postgres 17, FastAPI dashboard, pytest (542 tests), simulator harness</td><td>Transactions, idempotency, concurrency control; LLM-played retailers checked against the database</td></tr>
+  <h1>Each choice made by measurement</h1>
+  <table class="lean" style="margin-top:12pt">
+    <tr><th>Layer</th><th>Choice</th><th>Why</th></tr>
+    <tr><td>Voice</td><td>Pipecat 1.18</td><td>Turn-taking and barge-in built in; telephony adapters for production</td></tr>
+    <tr><td>Speech-to-text</td><td>Sarvam Saaras v4, streaming</td><td>Hinglish as spoken; detects the language per utterance</td></tr>
+    <tr><td>Text-to-speech</td><td>Sarvam Bulbul v3, streaming</td><td>11 Indic languages; first audio ~0.24 s (live p50)</td></tr>
+    <tr><td>LLM</td><td>sarvam-105b-conversations</td><td>96.3% correct tool calls on 36 multilingual test cases; ~0.23 s response; swappable adapter</td></tr>
+    <tr><td>Agent core</td><td>Plain Python, no agent framework</td><td>One testable source of truth for text, simulation and voice</td></tr>
+    <tr><td>Recommendations</td><td>Explainable rules</td><td>History is one row per SKU; every suggestion carries a reason</td></tr>
+    <tr><td>Data</td><td>PostgreSQL 17</td><td>Transactions, row locks and idempotency for orders</td></tr>
+    <tr><td>Quality</td><td>pytest + scenario simulator</td><td>542 tests; LLM-played retailers checked against the database</td></tr>
   </table>
-  <div class="foot"><span>Evidence: docs/spikes/phase0-report.md · docs/eval/ · docs/eval/voice-live/results.md</span><span>3 / 5</span></div>
+  <div class="foot"><span>Evidence: docs/spikes/phase0-report.md · docs/decisions.md</span><span>3 / 5</span></div>
 </section>
 
-<section class="slide">
+<!-- 4 -->
+<section class="slide roomy">
   <div class="kicker">Key integrations</div>
-  <h1>Data in, orders out, people in the loop</h1>
-  <div class="cols c3">
-    <div class="card"><h3>Distributor data <span class="tag built">built</span></h3><ul><li>Workbook ingestion with a data-quality report (13 findings)</li><li>Retailer → distributor mapping for every stock check</li><li><b>Live stock and billing price</b> checked before suggesting, again at commit, inside the order transaction</li><li>Production: nightly DMS sync + intra-day stock <span class="tag prop">proposed</span></li></ul></div>
-    <div class="card"><h3>Order management <span class="tag built">built</span></h3><ul><li>Structured order: retailer, distributor, SKUs, quantities, billing prices, value, the retailer's confirming words</li><li><b>Outbox</b>: Idempotency-Key, retries with backoff, failures become cases for a person</li><li>Mock OMS that de-duplicates; tested end to end</li></ul></div>
-    <div class="card"><h3>Speech and LLM APIs <span class="tag built">built</span></h3><ul><li>Sarvam STT, TTS and LLM through thin adapters</li><li><b>Spend meter + gate</b>: every call metered (STT, TTS, LLM, tax); calls refused when a cap could be crossed</li><li>Per-turn latency recorded for every call</li></ul></div>
-    <div class="card"><h3>Human team <span class="tag built">built</span></h3><ul><li>Human queue: unsupported languages, person requests, complaints, unconfirmed orders, unverified do-not-call</li><li>Callbacks booked at the time the retailer chose</li><li>A call can't end with a request unhandled (ADR-017)</li></ul></div>
-    <div class="card"><h3>Operator dashboard <span class="tag built">built</span></h3><ul><li>Day plan, call briefs, live transcript (template vs LLM), tool trace, cart, order JSON + OMS status, cases, callbacks, latency, cost</li><li>No business logic in the page</li></ul></div>
-    <div class="card"><h3>Telephony <span class="tag prop">next</span></h3><ul><li>SIP / PSTN through Exotel or Plivo via Pipecat serializers; warm transfer to a person</li><li>TRAI DND/DLT scrubbing, consent, recording disclosure (the AI disclosure is already the uninterruptible opening)</li></ul></div>
+  <h1>What is real, what is mocked, what comes next</h1>
+  <div class="cols c3" style="margin-top:12pt; gap:14pt">
+    <div><div class="col-h g">Implemented and running</div><div class="col-b"><ul>
+      <li><b>Sarvam APIs:</b> live STT, TTS and LLM</li>
+      <li><b>PostgreSQL:</b> workbook ingestion + data-quality report</li>
+      <li><b>Live stock and billing price</b> checks before suggesting and inside the order transaction</li>
+      <li><b>Structured order record</b> with an outbox (Idempotency-Key, retries)</li>
+      <li><b>Human queue:</b> callbacks and cases for people</li>
+      <li><b>Operator dashboard;</b> per-call spend meter and latency</li>
+      <li><b>Browser voice calls</b> (WebRTC)</li>
+    </ul></div></div>
+    <div><div class="col-h a">Mock or simulated</div><div class="col-b"><ul>
+      <li><b>Distributor OMS:</b> a mock service that de-duplicates by key. The outbox worker is tested against it; it is not run as a standing process</li>
+      <li><b>DMS:</b> the challenge workbook is a static snapshot</li>
+      <li><b>Retailers:</b> synthetic data; in evaluation, an LLM plays the retailer</li>
+      <li><b>Telephony:</b> simulated by browser calls</li>
+    </ul></div></div>
+    <div><div class="col-h n">Proposed for production</div><div class="col-b"><ul>
+      <li><b>Telephony:</b> SIP/PSTN via Exotel or Plivo; warm transfer to a person</li>
+      <li><b>DMS sync:</b> nightly history, intra-day stock</li>
+      <li><b>Real OMS/ERP</b> behind the same outbox</li>
+      <li><b>CRM</b> for the human queue</li>
+      <li><b>Compliance:</b> TRAI DND/DLT scrubbing, consent and recording notices</li>
+    </ul></div></div>
   </div>
-  <div class="foot"><span>Business logic: docs/delivery/C-business-logic.md</span><span>4 / 5</span></div>
+  <div class="foot"><span>docs/delivery/C-business-logic.md · docs/delivery/E-production-roadmap.md</span><span>4 / 5</span></div>
 </section>
 
-<section class="slide">
-  <div class="kicker">Reliability and results</div>
-  <h1>Measured, not assumed</h1>
-  <div class="cols c3">
-    <div class="card"><h3>Simulated suite <span class="tag meas">measured</span></h3><p>25 scenarios (19 workbook + 6 surprise), Hindi, English, Telugu; an LLM plays the retailer; checked against the database.</p><p>Baseline <b>44%</b> → final <span class="big">96.3%</span> of valid calls</p><p>Hard violations <b>20 → 0</b>; fresh holdout <b>13/14</b></p></div>
-    <div class="card"><h3>Hard invariants H1–H12</h3><ul><li>No order without a full read-back and an explicit yes</li><li>Never above stock; billing prices only</li><li>Nothing disclosed before identity</li><li>No false "order placed" or "complaint noted"</li><li>Do-not-call cancels callbacks</li></ul></div>
-    <div class="card"><h3>Live voice <span class="tag meas">measured</span></h3><ul><li>5 paid calls: orders placed live in Hindi, English and Telugu; out-of-stock and quantity-change scenarios passed</li><li>Speech end → first audio over 31 turns: <b>p50 1.13 s, p95 2.77 s</b> (tail: turn detection, TTS)</li><li>A live call found two real bugs, both fixed with regression tests; one validated live</li><li>Text/voice parity: 7 scripted + 13 replayed real calls identical</li></ul></div>
+<!-- 5 -->
+<section class="slide roomy">
+  <div class="kicker">Evaluation and results</div>
+  <h1>Measured improvement, honestly labelled</h1>
+  <div class="metrics m4" style="margin-top:8pt">
+    <div class="metric"><div class="num sm">44% → 96.3%</div><div class="lbl">valid simulated calls passing, baseline → final (157/163; 25 scenarios, 3 languages)</div></div>
+    <div class="metric"><div class="num sm">20 → 0</div><div class="lbl">hard-invariant violations (no order without read-back and explicit yes, stock, prices, disclosure, false claims)</div></div>
+    <div class="metric"><div class="num sm">13/14</div><div class="lbl">fresh holdout calls on 6 unseen scenarios, sealed before the final fixes</div></div>
+    <div class="metric"><div class="num sm">542</div><div class="lbl">automated tests passing</div></div>
   </div>
-  <div class="band" style="margin-top:14pt"><b>Surprise scenarios:</b> Hindi→English 6/6 · out of stock 6/6 · complaint 6/6 · quantity change 5/6 · "10 boxes" 6/6 · refuses, agrees to callback 6/6 (simulated). Live voice: S2 (English) and S4 (Telugu) passed; others text-tested. Barge-in proven offline, not yet live. docs/eval/voice-live/results.md.</div>
-  <div class="band"><b>Known limits:</b> synthetic data; browser calls, not telephony; a small live sample (p95 indicative); three languages enabled (others are a config change plus review).</div>
-  <div class="foot"><span>docs/eval/2026-12-09-phase5-final.md · docs/delivery/README.md (requirement cross-check)</span><span>5 / 5</span></div>
+  <div class="cols c2" style="margin-top:12pt; gap:14pt">
+    <div class="card"><h3>Live voice <span class="tag meas">measured · small sample</span></h3>
+      <ul><li><b>5 paid calls</b>: orders placed live in Hindi (₹1,640), English (₹1,560, out of stock → substitute) and Telugu (₹1,368, quantity change)</li>
+      <li>Speech end → first audio over 31 turns: <b>p50 1.13 s, p95 2.77 s</b>; p95 is above our 2.5 s target</li>
+      <li>Hard invariants held on every live call</li></ul></div>
+    <div class="card"><h3>A failure a live call found, and the fix</h3>
+      <ul><li><b>Failure:</b> the agent pitched "Saffola Gold 5 litre, 6 pieces?" and the retailer said "2 piece चाहिए". The evidence rule refused it (no "yes", product not named), and the LLM then claimed it had noted the item</li>
+      <li><b>Fix:</b> a quantity with no "no", answering an offer of exactly one product and pack, counts as asking for it; 6 regression tests; <b>validated in the next live call</b></li></ul></div>
+  </div>
+  <div class="band"><b>Not yet validated live:</b> barge-in on the read-back (proven offline only) · "half litre" (offline and real-LLM text test) · surprise scenarios S1, S3, S5, S6 (simulation 6/6 each + text rehearsal). Speech-to-text misheard shop names twice; the identity check disclosed nothing.</div>
+  <div class="foot"><span>docs/eval/2026-12-09-phase5-final.md · docs/eval/voice-live/results.md · github.com/CharanTeja2232/marico-ai-telecalling-agent</span><span>5 / 5</span></div>
 </section>
 </body></html>

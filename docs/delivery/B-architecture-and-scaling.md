@@ -104,7 +104,7 @@ Every number in this section and in §2 is recomputed from its inputs by `script
 | Retailer turns | About 140 a second (a turn every 24 s per conversation) | |
 | LLM requests | About 250 a second (1.76 per turn); about 0.7 M prompt tokens a second, 91% cacheable | Needs provisioned throughput or a self-hosted model with prefix caching. Plus a fallback provider |
 | TTS | About 16,000 characters a second | Template audio cache first |
-| Voice workers | About 70 nodes of 8 vCPU, at **assumed** 50 calls each (Silero VAD + Smart Turn ONNX per call) | **Must be load-tested**; autoscale on active calls |
+| Voice workers | **80** nodes of 8 vCPU for the 4,000 design lines, at an **assumed** 50 calls each (Silero VAD + Smart Turn ONNX per call), before redundancy | **Assumption; must be load-tested.** Autoscale on active calls, plus N+1 per zone |
 | Postgres writes | About 850 rows a second (a state save plus about 5 event rows per turn). About 8 order transactions a second at peak (40% of 1.4 lakh orders in 2 hours) | One primary per region, `call_events` partitioned by day, read replicas for dashboards. Order transactions lock only the SKUs ordered for that distributor's stock |
 | OMS submissions | About 1.4 lakh orders a day (assumed 35% conversion of 4 lakh conversations) | The outbox already retries idempotently; one worker pool per distributor |
 
