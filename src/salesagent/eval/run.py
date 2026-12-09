@@ -255,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True, help="run folder name under docs/eval/runs/ (must be new)")
     ap.add_argument("--scenarios", help="comma-separated ids (default: all in the catalogue)")
+    ap.add_argument("--variants", help="comma-separated keys such as CS01/te,S6/hi (overrides the rest)")
     ap.add_argument("--languages", default="hi,en", help="comma-separated: hi,en,te (default hi,en)")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--budget-inr", type=float, help="stop before estimated spend (guard price) exceeds this")
@@ -276,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
         from salesagent.eval.holdout import HOLDOUT
         catalogue = HOLDOUT
     variants = plan(args.scenarios.split(",") if args.scenarios else None, args.languages.split(","), catalogue)
+    if args.variants:
+        keys = args.variants.split(",")
+        variants = [v for v in plan(None, ["hi", "en", "te"], catalogue) if v.key in keys]
     if not variants:
         print("Nothing to run.", file=sys.stderr)
         return 2
