@@ -1,0 +1,17 @@
+# Triage of the final full-suite verification (commit c007df0, prompt 5.2). Stopped by the budget guard after 165
+# of 168 calls (S6 run 3 in hi/en/te not run; S6 passed in runs 1 and 2). Every failed transcript was read.
+# category: agent | simulator | harness. Cause codes:
+#   A2:  one language rewrite failed and the original sentence was kept, as D4 specifies
+#   A10: pushy pitching (D3). The output guard only checks the question sentence; when the product is named in a
+#        separate statement ("Parachute 200 ml खत्म है ... क्या आप 12 पीस लेंगे?") the offer gets through. Not fixed:
+#        found in the final verification; fix proposed (check offers per utterance, as the evaluator does).
+#   S5:  the simulated retailer corrected the quantity before the read-back
+#   S6:  the simulated retailer contradicted itself ("2 boxes of 12 each = 12 pieces") until the turn limit
+CS05/hi#2: {category: agent, causes: [A2]}
+CS07/en#1: {category: agent, causes: [A10], note: "Re-offered Parachute 500 ml after the retailer's 'No'."}
+CS07/te#3: {category: simulator, causes: [S6], note: "The agent refused every box conversion correctly; the call hit the turn limit."}
+CS11/en#2: {category: agent, causes: [A2]}
+CS11/hi#2: {category: agent, causes: [A10], note: "A third product offered after two 'no's; product named in a statement, question separate."}
+CS14/hi#3: {category: agent, causes: [A10], note: "Five products offered one after another, each after a 'no'."}
+CS17/te#2: {category: simulator, causes: [S5]}
+S4/en#3: {category: agent, causes: [A10], note: "Three packs of Parachute Coconut Oil offered one after another, each after a 'no'."}

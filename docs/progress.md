@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-**Phase 5: the improvement cycle is done and waiting for the user's review ([eval/2026-12-09-improvement-cycle.md](eval/2026-12-09-improvement-cycle.md)). Phase 6 does not start until the results are reviewed.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
+**Phase 5 complete (2026-12-09): all exit criteria met ([eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md)). Phase 6 is proposed in [phase6-plan.md](phase6-plan.md) and waits for the user's review; nothing in it is built.** Acceptance criteria: [build-plan §11](build-plan.md#phase-5-scenario-simulation-harness).
 
 ## Done
 
@@ -186,6 +186,16 @@ Last updated: 2026-12-08
 
 ## In progress
 
+- **Phase 5 exit** (2026-12-09, user-approved A14 and DNC-edge fixes; final verification within the ₹67 cycle cap):
+  - Fresh holdout HX1–HX6, sealed before the fixes (`376086b`).
+  - A14 request ledger (ADR-017): requests are noticed with strict hi/en/te phrase pairs; no closing path ends the call while one is open; on a second attempt the backend logs it itself.
+  - DNC context: permanent opt-outs are honoured at once; a soft decline about calling declines only the callback; a bare "again" is explicit unless it answers our offer; anything else is clarified once.
+  - 37 new deterministic tests. **Suite: 406 passing.**
+  - Fresh holdout: 13/14, 0 hard violations. Its one miss (a DNC edge in HX5/te) was fixed afterwards and is not re-run as unseen.
+  - Final full suite (`c007df0`, prompt 5.2): 157/165 (stopped 3 calls early by the budget guard). **96.3% on valid calls**, 0 hard violations, 0 false consequential acknowledgements.
+  - Residuals: 4 pushy-pitching calls (the guard works per sentence; a fix is proposed); 2 failed language rewrites (D4 fallback).
+  - Spend: ₹66.43 of ₹67 at the highest published price.
+
 - **Phase 5 improvement cycle** (2026-12-09, approved fixes F1–F10, E1–E6, M1–M2; decisions D1–D4; ₹67 cap):
   - Agent (ADR-016):
     - the backend says every consequential outcome from templates: order placed (the call ends), callback with its time, person, complaint, do-not-call;
@@ -285,4 +295,4 @@ Git repository initialised on 2026-12-08 (branch `main`, no remote). The challen
 
 ## Next steps
 
-1. The user reviews the improvement cycle: results, A14 and the D1 edge. Then decide: apply the A14 fix (it needs a fresh holdout or a re-run, since this holdout is spent for tuning), close Phase 5, or iterate. No Phase 6 until then.
+1. The user reviews the Phase 6 plan ([phase6-plan.md](phase6-plan.md)): the bridge architecture (ADR-018 to record), the work items, and whether to apply the per-utterance pitch guard first. Then a cost estimate for Sarvam STT/TTS before any paid voice run.

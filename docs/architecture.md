@@ -19,7 +19,7 @@ How the system fits together and how a call flows through it. Schema, tool contr
     - pitch cap;
     - a one-shot language rewrite.
 
-    Evaluated 2026-12-09; awaiting review before Phase 6.
+    Plus the request ledger (`agent/requests.py`, ADR-017). **Phase 5 complete (2026-12-09).** Phase 6 is proposed in [phase6-plan.md](phase6-plan.md), awaiting review.
 - **Designed, not built:** everything else below.
 
 ## 1. Components

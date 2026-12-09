@@ -465,7 +465,21 @@ Acceptance:
 - Zero hard-invariant violations; scenario pass rate reported (target ≥ 90%, every failure triaged).
 - Report saved in `docs/eval/` as the evaluation deliverable.
 
+**Phase 5 status (2026-12-09): complete.** Results:
+
+- valid-call pass 96% (final full suite) and 93% (fresh holdout);
+- zero hard-invariant violations in the final runs.
+
+Details: [eval/2026-12-09-phase5-final.md](eval/2026-12-09-phase5-final.md). What Phase 5 added beyond the original plan:
+
+- backend-authorised outcomes (ADR-016);
+- the request ledger (ADR-017);
+- deterministic evaluator v2 with re-scoring, and sealed holdouts.
+
 ### Phase 6: Voice integration
+
+> **Proposed revision for review:** [phase6-plan.md](phase6-plan.md). The main change is that a bridge feeds final transcripts to the tested `Conversation` core, instead of registering the tools with Pipecat's LLM service.
+
 
 Build `voice/pipeline.py` and `voice/bridge.py` from the Phase 0 findings:
 

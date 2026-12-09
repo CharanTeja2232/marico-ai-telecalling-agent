@@ -1,0 +1,222 @@
+{
+  "name": "2026-12-09-final-full",
+  "started_at": "2026-12-09T07:19:26+00:00",
+  "business_clock_start": "2026-11-20T11:00:00+05:30",
+  "git": {
+    "commit": "c007df055a2232d58ff0e0c61ded8a494d9fa49b",
+    "branch": "main",
+    "dirty": false,
+    "dirty_files": []
+  },
+  "models": {
+    "agent": "sarvam-105b-conversations",
+    "confirmation_judge": "sarvam-105b-conversations",
+    "audit": "sarvam-105b-conversations",
+    "simulator": "sarvam-105b-conversations"
+  },
+  "prompt_version": "5.2",
+  "evaluator_version": "v2",
+  "hashes": {
+    "agent_rules_text": "2654a48cdd76",
+    "judge_prompt": "695487595fe8",
+    "audit_prompt": "59067bd20579",
+    "simulator_prompt": "ec35aa0efed6",
+    "src/salesagent/agent/prompts.py": "8d929d5af474",
+    "src/salesagent/agent/tools.py": "964221a7fcb6",
+    "src/salesagent/agent/templates.py": "7d2cb417015e",
+    "src/salesagent/agent/conversation.py": "80586dc6e4f7",
+    "src/salesagent/agent/guards.py": "12b0e0de0e83",
+    "src/salesagent/agent/confirmation.py": "558a30dc82e4",
+    "src/salesagent/eval/view.py": "6c7367845990",
+    "config/languages.yaml": "5422331d21ef",
+    "config/product_aliases.yaml": "17fae04f29e7",
+    "config/business_rules.yaml": "efa683c2186a",
+    "src/salesagent/eval/personas.py": "6fa154e16111",
+    "src/salesagent/eval/simulator.py": "9af911c17da3",
+    "src/salesagent/eval/checks.py": "d415c078278e"
+  },
+  "catalogue": "main",
+  "business_rules": {
+    "as_of_date": "2026-11-20",
+    "rules_version": "v1",
+    "due": {
+      "cover_ratio": 1.0,
+      "max_items_pitched": 3
+    },
+    "quantity": {
+      "cap_multiplier": 1.5,
+      "reconfirm_multiplier": 3.0,
+      "reconfirm_default_qty": 24
+    },
+    "cross_sell": {
+      "max_per_call": 1,
+      "only_after_core_order": true,
+      "skip_when": [
+        "busy",
+        "complaint_raised",
+        "order_declined"
+      ],
+      "starter_qty": 2,
+      "adjacency": {
+        "Coconut oil": [
+          "P016",
+          "P013",
+          "P012"
+        ],
+        "Edible oil": [
+          "P009",
+          "P019",
+          "P020"
+        ],
+        "Foods": [
+          "P019",
+          "P020",
+          "P011"
+        ],
+        "Personal care": [
+          "P016",
+          "P014"
+        ]
+      }
+    },
+    "upsell": {
+      "trade_up_min_monthly_qty": 10
+    },
+    "substitutes": {
+      "order": [
+        "same_product_other_pack",
+        "same_category_marico"
+      ]
+    },
+    "stock_status": {
+      "low_stock_max_units": 15
+    },
+    "conversation": {
+      "max_clarify_attempts": 2,
+      "language_switch_turns": 2,
+      "language_vote_min_words": 3,
+      "max_proactive_pitches": 2,
+      "max_confirm_refusals": 3
+    },
+    "calling": {
+      "allowed_hours": [
+        "09:00:00",
+        "20:00:00"
+      ],
+      "max_attempts_per_day": 2,
+      "enabled_languages": [
+        "Hindi",
+        "English",
+        "Telugu"
+      ]
+    },
+    "oms": {
+      "retry_backoff_seconds": [
+        30,
+        120,
+        600,
+        1800,
+        7200
+      ],
+      "max_attempts": 6
+    }
+  },
+  "args": {
+    "name": "2026-12-09-final-full",
+    "scenarios": null,
+    "variants": null,
+    "languages": "hi,en,te",
+    "runs": 3,
+    "budget_inr": 26.04,
+    "catalogue": "main",
+    "allow_dirty": false
+  },
+  "runs_planned": 168,
+  "pricing": {
+    "guard": "highest",
+    "tables": {
+      "docs_table": {
+        "input": 4,
+        "cached_input": 2.5,
+        "output": 16,
+        "source": "https://docs.sarvam.ai/api/getting-started/pricing"
+      },
+      "docs_intro": {
+        "input": 10,
+        "cached_input": 0.25,
+        "output": 25,
+        "source": "https://docs.sarvam.ai/api/pricing (introductory, to end-2026)"
+      },
+      "highest": {
+        "input": 15,
+        "cached_input": 5,
+        "output": 60,
+        "source": "Activepieces pricing summary, 2026-11-09"
+      }
+    }
+  },
+  "python": "3.12.14",
+  "packages": {
+    "openai": "3.66.0",
+    "sqlalchemy": "2.1.10",
+    "pydantic": "2.14.4"
+  },
+  "budget_inr": 26.04,
+  "finished_at": "2026-12-09T07:48:01+00:00",
+  "runs_done": 165,
+  "passed": 157,
+  "stopped_early": "budget: spent ≈ ₹25.48 of ₹26.04 (guard prices) after 165 calls",
+  "usage": {
+    "agent": {
+      "calls": 1180,
+      "prompt_tokens": 3222796,
+      "cached_tokens": 2927392,
+      "completion_tokens": 40454,
+      "seconds": 747.7800000000003
+    },
+    "judge": {
+      "calls": 109,
+      "prompt_tokens": 17591,
+      "cached_tokens": 10112,
+      "completion_tokens": 327,
+      "seconds": 60.23
+    },
+    "audit": {
+      "calls": 852,
+      "prompt_tokens": 85458,
+      "cached_tokens": 58304,
+      "completion_tokens": 1704,
+      "seconds": 483.05999999999995
+    },
+    "simulator": {
+      "calls": 672,
+      "prompt_tokens": 374579,
+      "cached_tokens": 329120,
+      "completion_tokens": 11252,
+      "seconds": 389.3000000000002
+    }
+  },
+  "cost_inr": {
+    "docs_table": {
+      "agent": 9.15,
+      "judge": 0.06,
+      "audit": 0.28,
+      "simulator": 1.18,
+      "total": 10.67
+    },
+    "docs_intro": {
+      "agent": 4.7,
+      "judge": 0.09,
+      "audit": 0.33,
+      "simulator": 0.82,
+      "total": 5.94
+    },
+    "highest": {
+      "agent": 21.5,
+      "judge": 0.18,
+      "audit": 0.8,
+      "simulator": 3.0,
+      "total": 25.48
+    }
+  }
+}
