@@ -60,3 +60,71 @@ svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
 .roomy .metric .num.sm { font-size: 27pt; }
 .tight table td { font-size: 11.5pt; padding: 5pt 7pt; } .tight table th { font-size: 11.5pt; padding: 5pt 7pt; }
 .tight .col-b li { font-size: 12pt; line-height: 1.38; margin-bottom: 3pt; } .tight .col-h { font-size: 13pt; padding: 6pt 10pt; }
+/* ---------- v2: interview decks (fewer words, more structure) ---------- */
+.v2 h1 { font-size: 32pt; margin-bottom: 14pt; }
+.v2 .kicker { font-size: 11.5pt; }
+.prob { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12pt; }
+.prob div { border-radius: 10px; padding: 12pt 14pt; background: #fff5f5; border: 1px solid #f4c7c7; }
+.prob b { display: block; font-size: 15pt; color: #9b1c1c; margin-bottom: 4pt; }
+.prob span { font-size: 12.5pt; color: #3d4a5c; line-height: 1.35; }
+.built-band { margin: 16pt 0; border-radius: 10px; background: #0b5cad; color: #fff; padding: 14pt 18pt; font-size: 16pt; line-height: 1.4; }
+.built-band b { color: #ffe9a8; }
+.v2 .metric .num { font-size: 36pt; } .v2 .metric .lbl { font-size: 12pt; }
+.v2 .metric .num.sm { font-size: 30pt; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt; margin-top: 10pt; }
+.split > div { border-radius: 10px; padding: 11pt 16pt; }
+.split h3 { margin: 0 0 6pt; font-size: 15pt; }
+.split ul { margin: 0; padding-left: 16pt; } .split li { font-size: 13pt; line-height: 1.45; }
+.llm { background: #f3efff; border: 2px solid #6d4bd1; } .llm h3 { color: #4b2aa8; }
+.det { background: #eef3fa; border: 2px solid #0b2545; } .det h3 { color: #0b2545; }
+.proof { margin-top: 10pt; text-align: center; font-size: 15pt; color: #0b2545; }
+.proof b { color: #c1121f; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10pt; }
+.step { border-radius: 10px; background: #f8fafc; border: 1px solid #dfe3ea; padding: 0 0 10pt; overflow: hidden; }
+.step .hd { background: #0b2545; color: #fff; padding: 8pt 11pt; font-size: 14pt; font-weight: 700; }
+.step .hd i { font-style: normal; display: inline-block; width: 20pt; height: 20pt; border-radius: 50%; background: #ffe9a8;
+              color: #0b2545; text-align: center; line-height: 20pt; font-size: 11pt; margin-right: 6pt; }
+.step .q { padding: 7pt 11pt 2pt; font-size: 11pt; color: #c1121f; font-weight: 600; text-transform: uppercase; letter-spacing: .5pt; }
+.step ul { margin: 0; padding: 2pt 11pt 0 26pt; } .step li { font-size: 12.3pt; line-height: 1.4; margin-bottom: 4pt; color: #2b3443; }
+.chips { display: flex; flex-wrap: wrap; gap: 8pt; margin-bottom: 14pt; }
+.chip { border-radius: 8px; border: 1px solid #c7d7fe; background: #eef4ff; padding: 6pt 10pt; font-size: 12pt; }
+.chip b { color: #0b5cad; margin-right: 4pt; }
+.legend { font-size: 11pt; color: #3d4a5c; margin: 8pt 0 0; }
+.v2 .tag { font-size: 9.5pt; padding: 1pt 7pt; }
+.mock { background: #ffe4cc; color: #8a3b00; }
+.v2 .col-b li { font-size: 13pt; line-height: 1.42; margin-bottom: 6pt; }
+.v2 .col-h { font-size: 14.5pt; padding: 8pt 12pt; }
+.fails td { font-size: 12.2pt; padding: 6pt 8pt; } .fails th { font-size: 11.5pt; padding: 6pt 8pt; }
+.fails td:nth-child(2) { white-space: nowrap; font-weight: 700; color: #0b5cad; }
+.strip { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; margin-top: 10pt; }
+.strip > div { border-radius: 9px; padding: 8pt 13pt; font-size: 12.3pt; line-height: 1.4; }
+.strip .ok { background: #ecfdf3; border: 1px solid #a6f4c5; } .strip .lim { background: #fffaeb; border: 1px solid #fedf89; }
+.phases { display: flex; align-items: stretch; }
+.phase { flex: 1; border-radius: 10px; border: 1px solid #dfe3ea; background: #f8fafc; overflow: hidden; }
+.phase .hd { padding: 8pt 12pt; color: #fff; font-size: 15pt; font-weight: 700; }
+.phase .sc { padding: 7pt 12pt 3pt; font-size: 13pt; font-weight: 700; color: #0b2545; }
+.phase p { margin: 0; padding: 3pt 12pt; font-size: 12pt; line-height: 1.38; color: #2b3443; }
+.phase p.gate { color: #05603a; } .phase p.gate b { color: #05603a; }
+.parrow { width: 22pt; display: flex; align-items: center; justify-content: center; color: #8a94a6; font-size: 20pt; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12pt; }
+.kpi { border-radius: 10px; border: 2px dashed #a15c00; background: #fffaeb; padding: 9pt 13pt; }
+.kpi b { display: block; font-size: 15pt; color: #7a4a00; } .kpi span { font-size: 12pt; color: #3d4a5c; line-height: 1.35; }
+.est { display: inline-block; background: #fef0c7; color: #93370d; border-radius: 6px; padding: 2pt 8pt; font-size: 11pt; font-weight: 600; }
+.lang-flow { display: flex; align-items: center; gap: 6pt; margin: 6pt 0 8pt; }
+.lang-flow div { flex: 1; text-align: center; border-radius: 8px; background: #0b2545; color: #fff; padding: 8pt 6pt; font-size: 12pt; line-height: 1.3; }
+.lang-flow span { color: #8a94a6; font-size: 16pt; }
+.big-phases .phase .hd { font-size: 17pt; padding: 10pt 14pt; } .big-phases .phase .sc { font-size: 14.5pt; padding: 10pt 14pt 4pt; }
+.big-phases .phase p { font-size: 13.5pt; padding: 5pt 14pt; line-height: 1.42; } .big-phases .phase { padding-bottom: 8pt; }
+.big-phases .kpi { padding: 13pt 15pt; } .big-phases .kpi b { font-size: 17pt; margin-bottom: 3pt; } .big-phases .kpi span { font-size: 13.5pt; }
+/* larger type where the slide has room */
+.fill .prob div { padding: 16pt 16pt; } .fill .prob b { font-size: 18pt; } .fill .prob span { font-size: 15pt; }
+.fill .built-band { font-size: 19pt; padding: 18pt 20pt; margin: 22pt 0; }
+.fill .metric { padding: 16pt 16pt; } .fill .metric .num { font-size: 46pt; } .fill .metric .lbl { font-size: 14.5pt; }
+.fill .repo { font-size: 14pt; margin-top: 22pt !important; }
+.fill .step .hd { font-size: 16pt; padding: 10pt 12pt; } .fill .step .q { font-size: 12pt; padding-top: 10pt; }
+.fill .step li { font-size: 15pt; line-height: 1.42; margin-bottom: 8pt; } .fill .step { padding-bottom: 12pt; }
+.fill .chip { font-size: 14pt; padding: 7pt 12pt; } .fill .col-b li { font-size: 15.5pt; margin-bottom: 9pt; }
+.fill .col-h { font-size: 16pt; padding: 10pt 14pt; } .fill .col-b { padding: 12pt 14pt; }
+.fill .prob b { font-size: 16.5pt; } .fill .prob div { padding: 13pt 15pt; }
+.fill .built-band { margin: 16pt 0; } .fill .metric .num { font-size: 42pt; } .fill .metric { padding: 13pt 15pt; }
+.fill .repo { margin-top: 14pt !important; } .fill .step .q { font-size: 11pt; letter-spacing: .2pt; }

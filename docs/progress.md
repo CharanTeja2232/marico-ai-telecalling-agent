@@ -13,6 +13,7 @@ Last updated: 2026-12-09 (final audit; project frozen for submission)
 - **Final audit (2026-12-09):**
   - live call cost reconciled: ₹4.75 speech + LLM against ₹3.32 modelled, so cost is now stated as ₹4.5–5.7 a call;
   - study materials corrected to 80 workers.
+- **2026-12-14:** decks revised for a 20-minute interview. The layout is simpler, there are 30–34% fewer words, and the figures are unchanged. Slide-wise notes are in `submission/speaker-notes.md`. No application code changed.
 - **Open, by the user's decision only:** 1–2 paid calls would close the live gaps (read-back barge-in, "half litre"). 3 demo calls remain admissible under the reserve.
 
 ## Done

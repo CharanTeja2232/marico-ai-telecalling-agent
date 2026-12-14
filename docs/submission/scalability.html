@@ -1,78 +1,117 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Marico AI Telecalling Agent: scalability approach</title>
 <link rel="stylesheet" href="slides.css"></head><body>
+<!-- Speaker notes, calculations and references: docs/submission/speaker-notes.md -->
 
-<!-- 1 -->
-<section class="slide roomy tight">
+<!-- 1 · Phased rollout -->
+<section class="slide v2 big-phases">
   <div class="kicker">Scalability approach · 1 of 3</div>
-  <h1>From one distributor to 5 lakh retailers a day</h1>
-  <table style="margin-top:10pt">
-    <tr><th style="width:12%">Stage</th><th style="width:24%">Scale</th><th style="width:33%">What is added</th><th>Exit criteria</th></tr>
-    <tr><td><b>Pilot</b></td><td>1 distributor, 2 languages, ~2,000 outlets, 4 weeks; A/B against human telecallers</td><td>Telephony, DMS sync, real OMS behind the outbox, CRM human queue, consent and DND</td><td>Conversion ≥ human; disputes ≤ human; zero hard-invariant events</td></tr>
-    <tr><td><b>Region</b></td><td>10 distributors, ~20,000 outlets a day</td><td>Autoscaled voice workers, dialer with per-window queue, model gateway with a fallback provider</td><td>p95 latency holds under load; provider limits; OMS stable</td></tr>
-    <tr><td><b>State</b></td><td>~1 lakh outlets a day, more languages</td><td>Regional PostgreSQL, partitioned events, analytics warehouse, evaluation in CI</td><td>Unit cost at volume pricing; per-language quality</td></tr>
-    <tr><td><b>National</b></td><td>5 lakh outlets a day</td><td>Multi-region, multiple providers for telephony, STT, TTS and LLM</td><td>Availability; cost per order; AOV and assortment uplift</td></tr>
-  </table>
-  <div class="cols c2" style="margin-top:12pt; gap:14pt">
-    <div><div class="col-h n">Persisted application state: shared, recoverable</div><div class="col-b"><ul>
-      <li>Session state, cart, read-back status, events and orders are written to PostgreSQL <b>after every turn</b> (built)</li>
-      <li>Any service can read them: dashboard, scheduler, human queue, analytics</li>
-      <li>Scale by database partitioning and read replicas</li>
-    </ul></div></div>
-    <div><div class="col-h a">Live voice connection: stateful, pinned to one worker</div><div class="col-b"><ul>
-      <li>The media stream, VAD and turn state, and the STT/TTS streams live in one worker for the whole call</li>
-      <li>Scale by routing each new call to a worker with spare capacity; drain workers before shutdown</li>
-      <li>If a worker fails, the live audio is lost, but the call's state is not: it ends DROPPED with open requests logged (built)</li>
-    </ul></div></div>
+  <h1>Phased rollout: prove it, then scale it</h1>
+  <div class="phases">
+    <div class="phase"><div class="hd" style="background:#127a3e">Pilot</div>
+      <div class="sc">1 distributor · ~2,000 outlets</div>
+      <p>Phone calls, DMS sync, real OMS, DND</p>
+      <p class="gate"><b>Gate:</b> beats humans in an A/B; zero hard-rule events</p></div>
+    <div class="parrow">→</div>
+    <div class="phase"><div class="hd" style="background:#1c7293">Region</div>
+      <div class="sc">10 distributors · ~20,000 a day</div>
+      <p>Autoscaled voice workers, dialer, model gateway</p>
+      <p class="gate"><b>Gate:</b> p95 latency holds under load</p></div>
+    <div class="parrow">→</div>
+    <div class="phase"><div class="hd" style="background:#0b5cad">State</div>
+      <div class="sc">~1 lakh a day · more languages</div>
+      <p>Regional PostgreSQL, analytics, evaluation in CI</p>
+      <p class="gate"><b>Gate:</b> unit cost; quality per language</p></div>
+    <div class="parrow">→</div>
+    <div class="phase"><div class="hd" style="background:#0b2545">National</div>
+      <div class="sc">5 lakh retailers a day</div>
+      <p>Multi-region; fallback providers for phone, speech, LLM</p>
+      <p class="gate"><b>Gate:</b> availability; cost per order</p></div>
   </div>
-  <div class="foot"><span>docs/delivery/B-architecture-and-scaling.md · docs/delivery/E-production-roadmap.md</span><span>1 / 3</span></div>
+  <h3 style="margin:30pt 0 10pt; font-size:17pt; color:#0b2545">Pilot KPIs <span class="tag prop">proposed measurements, A/B against human telecallers</span></h3>
+  <div class="kpis">
+    <div class="kpi"><b>Retailer reach</b><span>due outlets called in their preferred window</span></div>
+    <div class="kpi"><b>Conversion</b><span>orders ÷ connected calls</span></div>
+    <div class="kpi"><b>Average order value</b><span>₹ per order, incl. cross-sell</span></div>
+    <div class="kpi"><b>Cost per order</b><span>metered call cost ÷ orders</span></div>
+  </div>
+  <div class="foot"><span>No business KPI has been measured yet: the prototype runs on synthetic data</span><span>1 / 3</span></div>
 </section>
 
-<!-- 2 -->
-<section class="slide roomy">
+<!-- 2 · Distributed architecture and capacity -->
+<section class="slide v2">
   <div class="kicker">Scalability approach · 2 of 3</div>
-  <h1>Capacity at 5 lakh outlets a day</h1>
-  <p class="lede" style="margin-bottom:10pt"><b>All figures are estimates</b> from stated assumptions (<code>scripts/capacity.py</code>); worker throughput and provider limits <b>must be load-tested</b>.</p>
+  <h1 style="margin-bottom:8pt">Pinned live calls, shared persisted state</h1>
+  <svg viewBox="0 0 1200 250" width="100%" style="display:block">
+    <defs><marker id="ar2" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#667085"/></marker></defs>
+    <g font-size="13.5" text-anchor="middle">
+      <rect x="0" y="20" width="150" height="70" rx="9" fill="#5c677d"/><text x="75" y="50" fill="#fff" font-size="16" font-weight="700">Scheduler</text><text x="75" y="71" fill="#eef0f4">built</text>
+      <line x1="152" y1="55" x2="186" y2="55" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="188" y="20" width="190" height="70" rx="9" fill="#fff" stroke="#a15c00" stroke-width="2" stroke-dasharray="6 4"/><text x="283" y="50" fill="#7a4a00" font-size="16" font-weight="700">Call queue + dialer</text><text x="283" y="71" fill="#7a4a00">windows · attempts · DND</text>
+      <line x1="380" y1="55" x2="414" y2="55" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="416" y="20" width="150" height="70" rx="9" fill="#fff" stroke="#a15c00" stroke-width="2" stroke-dasharray="6 4"/><text x="491" y="50" fill="#7a4a00" font-size="16" font-weight="700">Telephony</text><text x="491" y="71" fill="#7a4a00">SIP / PSTN</text>
+      <line x1="568" y1="55" x2="602" y2="55" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="604" y="6" width="300" height="98" rx="10" fill="#0b5cad"/><text x="754" y="36" fill="#fff" font-size="17" font-weight="700">Voice workers × N</text>
+      <text x="754" y="60" fill="#e6efff">each call pinned to one worker</text><text x="754" y="80" fill="#e6efff">autoscaled on active calls</text>
+      <line x1="906" y1="55" x2="940" y2="55" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="942" y="20" width="258" height="70" rx="9" fill="#fff" stroke="#a15c00" stroke-width="2" stroke-dasharray="6 4"/><text x="1071" y="50" fill="#7a4a00" font-size="16" font-weight="700">Model gateway</text><text x="1071" y="71" fill="#7a4a00">rate limits · fallback · cache</text>
+      <line x1="754" y1="106" x2="754" y2="150" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <text x="768" y="133" fill="#3d4a5c" text-anchor="start" font-size="13">call state written after every turn</text>
+      <rect x="560" y="152" width="390" height="70" rx="9" fill="#14213d"/><text x="755" y="182" fill="#fff" font-size="16" font-weight="700">PostgreSQL: call state, carts, orders</text><text x="755" y="203" fill="#dbe4f0">built · proposed: regional, partitioned</text>
+      <line x1="558" y1="187" x2="420" y2="187" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="188" y="152" width="230" height="70" rx="9" fill="#eef4ff" stroke="#0b5cad" stroke-width="1.5"/><text x="303" y="182" fill="#0b2545" font-size="16" font-weight="700">Dashboard · analytics</text><text x="303" y="203" fill="#3d4a5c">reads shared state</text>
+      <line x1="952" y1="187" x2="1006" y2="187" stroke="#667085" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <rect x="1008" y="152" width="192" height="70" rx="9" fill="#fff" stroke="#a15c00" stroke-width="2" stroke-dasharray="6 4"/><text x="1104" y="182" fill="#7a4a00" font-size="16" font-weight="700">Outbox → OMS</text><text x="1104" y="203" fill="#7a4a00">per distributor</text>
+    </g>
+  </svg>
+  <p style="font-size:13pt; color:#3d4a5c; margin:4pt 0 12pt">A failed worker loses the live audio, not the call's state: the call ends DROPPED with its open requests logged <span class="tag built">built</span> · dashed = proposed</p>
   <div class="metrics m4">
-    <div class="metric"><div class="num">~4,000</div><div class="lbl">concurrent lines to design for: ~3,100 at the 17:00–19:00 peak, because 40% of retailers prefer that window (workbook data), plus 25% headroom</div></div>
-    <div class="metric"><div class="num">80</div><div class="lbl">voice workers (8 vCPU) = 4,000 ÷ an <b>assumed</b> 50 calls per worker, before redundancy; add spare capacity per zone</div></div>
-    <div class="metric"><div class="num">~250/s</div><div class="lbl">LLM requests at peak, from 7.2 per call (measured in simulation); ~91% of prompt tokens are cacheable</div></div>
-    <div class="metric"><div class="num">~8/s</div><div class="lbl">order transactions at peak; ~850 database rows/s; ~1.4 lakh orders a day (assumed 35% conversion)</div></div>
+    <div class="metric"><div class="num">~3,100</div><div class="lbl">concurrent calls at the 17:00–19:00 peak; design for 4,000</div></div>
+    <div class="metric"><div class="num">80</div><div class="lbl">voice workers at an assumed 50 calls each, before redundancy</div></div>
+    <div class="metric"><div class="num">~250/s</div><div class="lbl">LLM requests at peak</div></div>
+    <div class="metric"><div class="num">~8/s</div><div class="lbl">orders at peak (~1.4 lakh a day)</div></div>
   </div>
-  <div class="cols c2" style="margin-top:14pt; gap:14pt">
-    <div class="card"><h3>Assumptions</h3><ul>
-      <li>5 lakh outlets dialled a day; 80% connect within 2 attempts</li>
-      <li>2.0 min per connected call (live calls past identity: 53–138 s)</li>
-      <li>50 concurrent calls per 8-vCPU worker (Silero VAD + Smart Turn per call)</li></ul></div>
-    <div class="card"><h3>Production architecture (proposed)</h3><ul>
-      <li>Scheduler → per-window call queue → rate-limited dialer (windows, attempts, DND)</li>
-      <li>Voice workers on Kubernetes, autoscaled on active calls, across zones</li>
-      <li>Model gateway: rate limits, fallback providers, prompt caching, cost metering</li>
-      <li>Regional PostgreSQL, events partitioned by day; alerts on hard-invariant events</li></ul></div>
-  </div>
-  <div class="foot"><span>docs/delivery/B-architecture-and-scaling.md §2–§4 · scripts/capacity.py</span><span>2 / 3</span></div>
+  <p style="margin:10pt 0 0"><span class="est">Estimates, not measurements: must be load-tested</span></p>
+  <div class="foot"><span>scripts/capacity.py · docs/delivery/B-architecture-and-scaling.md</span><span>2 / 3</span></div>
 </section>
 
-<!-- 3 -->
-<section class="slide roomy">
+<!-- 3 · Languages, geographies, unit economics -->
+<section class="slide v2">
   <div class="kicker">Scalability approach · 3 of 3</div>
-  <h1>New languages, new geographies, lower unit cost</h1>
-  <div class="cols c3" style="margin-top:10pt">
-    <div class="card"><h3>Languages: configuration-led</h3><ul>
-      <li>Templates (opening, read-back, closings) and yes/no word lists live in <code>config/languages.yaml</code>; no code change</li>
-      <li>Each new language: native-speaker review, then a <b>per-language evaluation</b> in the simulator before it is enabled</li>
-      <li>Today 54 of 100 workbook retailers go to people only because their language is not enabled yet</li></ul></div>
-    <div class="card"><h3>Geographies</h3><ul>
-      <li>The retailer → distributor mapping selects stock, prices and the OMS endpoint, so each region plugs in its own distributors</li>
-      <li>Calling windows and do-not-call are per retailer; TRAI compliance per circle</li>
-      <li>Regional deployment for latency and data residency</li></ul></div>
-    <div class="card"><h3>Operating cost (estimate)</h3>
-      <p><span class="big">₹4.5–5.7</span> per connected call at list prices, with GST (simulation-based to live-sample-based)</p>
-      <p><b>≈ ₹19–23.5 lakh a day, ₹5.6–7.0 crore a month</b> at national scale</p>
-      <p>Target <b>₹1.5–2</b> per call (<b>≈ ₹6–8 lakh a day</b>):</p>
-      <ul><li>send audio to STT only while the retailer speaks</li><li>cache the audio of fixed template phrases</li><li>lower-cost TTS model; volume pricing or self-hosting</li></ul></div>
+  <h1>New languages, new regions, lower unit cost</h1>
+  <div style="display:grid; grid-template-columns: 1fr 1.1fr; gap:18pt">
+    <div>
+      <h3 style="margin:0 0 4pt; font-size:15pt; color:#0b2545">Add a language by configuration</h3>
+      <div class="lang-flow"><div>Templates in config</div><span>→</span><div>Native review</div><span>→</span><div>Language eval</div><span>→</span><div style="background:#127a3e">Enable</div></div>
+      <p style="font-size:13pt; margin:0 0 16pt; color:#3d4a5c">54 of 100 workbook retailers wait only for their language.</p>
+      <h3 style="margin:0 0 6pt; font-size:15pt; color:#0b2545">Add a region by data</h3>
+      <ul style="margin:0; padding-left:18pt; font-size:13pt; line-height:1.5">
+        <li>Distributor mapping selects stock, prices and OMS</li>
+        <li>Calling windows and DND per retailer</li>
+        <li>Regional deployment for latency and data residency</li></ul>
+    </div>
+    <div>
+      <h3 style="margin:0 0 4pt; font-size:15pt; color:#0b2545">Cost per connected call <span class="est">estimates</span></h3>
+      <svg viewBox="0 0 560 196" width="100%" style="display:block">
+        <g font-size="14">
+          <!-- scale: Rs 1 = 28.35px, x0 = 150 -->
+          <text x="0" y="40" fill="#0b2545" font-weight="700">Human</text><text x="0" y="57" fill="#667085" font-size="12">assumed</text>
+          <rect x="150" y="22" width="326" height="32" rx="4" fill="#98a2b3"/><text x="486" y="44" fill="#0b2545" font-weight="700">₹11.5</text>
+          <text x="0" y="104" fill="#0b2545" font-weight="700">AI, list prices</text><text x="0" y="121" fill="#667085" font-size="12">sim → live sample</text>
+          <rect x="150" y="86" width="128" height="32" rx="4" fill="#0b5cad"/><rect x="278" y="86" width="34" height="32" rx="0" fill="#0b5cad" opacity="0.45"/>
+          <text x="322" y="108" fill="#0b2545" font-weight="700">₹4.5–5.7</text>
+          <text x="0" y="168" fill="#0b2545" font-weight="700">AI, with levers</text><text x="0" y="185" fill="#667085" font-size="12">target</text>
+          <rect x="150" y="150" width="43" height="32" rx="4" fill="#127a3e"/><rect x="193" y="150" width="14" height="32" fill="#127a3e" opacity="0.45"/>
+          <text x="217" y="172" fill="#0b2545" font-weight="700">₹1.5–2</text>
+        </g>
+      </svg>
+      <div class="metrics" style="grid-template-columns:1fr 1fr; gap:10pt; margin-top:8pt">
+        <div class="metric alt"><div class="num sm">₹13–16</div><div class="lbl">AI cost per order vs ₹33 human (assumed 35% conversion)</div></div>
+        <div class="metric alt"><div class="num sm">₹19–23.5 lakh</div><div class="lbl">a day at 5 lakh retailers, list prices</div></div>
+      </div>
+    </div>
   </div>
-  <div class="band" style="margin-top:12pt"><b>Keeping quality as volume grows:</b> business rules (read-back and explicit yes, live stock and prices, do-not-call) are enforced in code on every call. At scale they are monitored with hard-invariant alerts, the simulator runs in CI before each release, and a sample of calls gets human QA. None of this guarantees zero errors; it makes errors visible quickly.</div>
-  <div class="foot"><span>Cost: measured usage (simulation; 4 live calls) + assumed telephony ₹0.5/min · scripts/capacity.py · docs/delivery/B §2</span><span>3 / 3</span></div>
+  <div class="band" style="margin-top:14pt"><b>Quality at scale:</b> rules stay in code; hard-rule alerts, the simulator in CI and sampled human QA make errors visible fast. None of this guarantees zero errors.</div>
+  <div class="foot"><span>Levers: speech-to-text only while the retailer talks, cached template audio, cheaper TTS · docs/delivery/D-business-impact.md</span><span>3 / 3</span></div>
 </section>
 </body></html>

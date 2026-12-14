@@ -279,7 +279,7 @@ Key to the "Blocks?" column: **No** = not a blocker.
 
 **Visual inspection:**
 
-- All 8 slides were rendered and inspected on 2026-12-09.
+- All 8 slides were rendered and inspected on 2026-12-09, and again on 2026-12-14 after the interview layout revision: 30–34% fewer words, the same figures, speaker notes in `docs/submission/speaker-notes.md`.
 - No clipping or overflow; Devanagari and Telugu render.
 - Proposed items are labelled "proposed" or "next" and the mock is labelled "mock".
 - Slide S3 was re-inspected after the cost-range change.
